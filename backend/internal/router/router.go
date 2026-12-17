@@ -1,0 +1,64 @@
+package router
+
+import (
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/Zapharaos/bicyclette/backend/internal/handlers"
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
+	"github.com/spf13/viper"
+	"go.uber.org/zap"
+)
+
+type Router struct {
+	Router *chi.Mux
+}
+
+func New() *Router {
+	r := chi.NewRouter()
+
+	// A good base middleware stack
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Recoverer)
+
+	r.Use(zapChiLogger(zap.L(), "router"))
+
+	// Signal through ctx.Done() that the request has timed out.
+	r.Use(middleware.Timeout(60 * time.Second))
+
+	if viper.GetBool("cors.enabled") {
+		r.Use(cors.Handler(cors.Options{
+			AllowedOrigins:   viper.GetStringSlice("cors.allowed_origins"),
+			AllowedMethods:   viper.GetStringSlice("cors.allowed_methods"),
+			AllowedHeaders:   viper.GetStringSlice("cors.allowed_headers"),
+			ExposedHeaders:   []string{"Link"},
+			AllowCredentials: viper.GetBool("cors.allow_credentials"),
+			MaxAge:           viper.GetInt("cors.max_age"),
+		}))
+		zap.L().Info("CORS enabled with origins", zap.Strings("allowed_origins", viper.GetStringSlice("cors.allowed_origins")))
+	} else {
+		zap.L().Info("CORS disabled")
+	}
+
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Get("/health", handlers.GetHealth)
+	})
+
+	return &Router{Router: r}
+}
+
+// PrintAllRoutes prints all routes to the console
+func (router *Router) PrintAllRoutes() {
+	walkFunc := func(method string, route string, handler http.Handler, middlewares ...func(http.Handler) http.Handler) error {
+		fmt.Printf("%s %s\n", method, route)
+		return nil
+	}
+
+	if err := chi.Walk(router.Router, walkFunc); err != nil {
+		fmt.Printf("Logging err: %s\n", err.Error())
+	}
+}

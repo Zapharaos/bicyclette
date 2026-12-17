@@ -1,0 +1,73 @@
+app:
+
+  # Specify the application environment (development, production, etc.)
+  # Default value: "development"
+  env: "development"
+
+  # Base URL of the frontend application.
+  # IMPORTANT: In production, override this via BICYCLETTE_APP_BASE_URL.
+  # Default value: "http://localhost:4200"
+  base_url: "http://localhost:4200"
+
+# Server configuration
+server:
+  # Specify the server host
+  # Default value: ""
+  host: ""
+
+  # Specify the server port
+  # Default value: 3000
+  port: 3000
+
+logger:
+  # Specify the logger configuration
+  # Default value: "false"
+  production: false
+
+  # Specify the logger level
+  # Default value: "info"
+  level: debug
+
+  # Lumberjack log rotation configuration
+  rotation:
+    # Default value: "logs/bicyclette.log"
+    filename: "logs/bicyclette.log"
+    # Maximum size of the log file before rotation (in megabytes). Default value: 10
+    max_size: 10
+    # Maximum number of old log files to retain. Default value: 5
+    max_backups: 5
+    # Maximum number of days to retain old log files. Default value: 90
+    max_age: 90
+    # Compress rotated log files. Default value: true
+    compress: true
+
+# CORS configuration
+cors:
+  # Default value: true
+  enabled: true
+
+  # IMPORTANT: restrict this to your actual frontend domain(s) in production.
+  # Default value: ["http://localhost:4200"]
+  allowed_origins:
+    - "http://localhost:4200"
+
+  allowed_methods:
+    - "GET"
+    - "POST"
+    - "PUT"
+    - "PATCH"
+    - "DELETE"
+    - "OPTIONS"
+
+  allowed_headers:
+    - "Accept"
+    - "Accept-Language"
+    - "Authorization"
+    - "Content-Type"
+    - "X-CSRF-Token"
+
+  # Default value: true
+  allow_credentials: true
+
+  # Maximum age in seconds. Default value: 300
+  max_age: 300

@@ -1,0 +1,6 @@
+app:
+  env: "production"
+
+logger:
+  production: true
+  level: info

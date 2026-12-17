@@ -1,0 +1,8 @@
+# Keep secrets and build output out of the image
+logs
+bin
+.env
+.env.*
+.git
+.idea
+.vscode
