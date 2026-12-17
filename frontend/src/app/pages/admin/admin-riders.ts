@@ -12,8 +12,8 @@ import { Rider, SUPERADMIN, explain } from './admin-api';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe],
   template: `
-    <section class="mt-10" aria-labelledby="riders-title">
-      <h2 id="riders-title" class="font-display text-2xl font-semibold uppercase">Riders</h2>
+    <section class="mt-8" aria-labelledby="riders-title">
+      <h2 id="riders-title" class="section-title">Riders</h2>
       @if (error()) {
         <p class="mt-4 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">{{ error() }}</p>
       }
@@ -27,12 +27,14 @@ import { Rider, SUPERADMIN, explain } from './admin-api';
                   {{ rider.email ?? 'No email' }} · {{ rider.providers.join(', ') || 'no sign-in' }} · joined {{ rider.createdAt | date: 'mediumDate' }}
                 </p>
               </div>
-              <fieldset class="flex flex-wrap gap-x-5 gap-y-2" [attr.aria-label]="'Roles of ' + rider.displayName">
+              <fieldset class="flex flex-wrap gap-2" [attr.aria-label]="'Roles of ' + rider.displayName">
                 @for (role of roles.value() ?? []; track role.id) {
-                  <label class="inline-flex min-h-11 items-center gap-2">
+                  <label
+                    class="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-line px-4 font-medium text-ink-muted transition-colors hover:border-ink-muted has-checked:border-go has-checked:bg-go has-checked:text-go-ink has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-3 has-focus-visible:outline-go"
+                  >
                     <input
                       type="checkbox"
-                      class="size-5 accent-go disabled:opacity-50"
+                      class="sr-only"
                       [checked]="rider.roles.includes(role.name)"
                       [disabled]="!canEdit() || busy() === rider.id || (role.name === superadmin && !isSuperadmin())"
                       (change)="toggle(rider, role.name, $any($event.target).checked)"

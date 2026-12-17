@@ -12,8 +12,8 @@ import { explain } from './admin-api';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule],
   template: `
-    <section class="mt-10" aria-labelledby="strava-title">
-      <h2 id="strava-title" class="font-display text-2xl font-semibold uppercase">Strava</h2>
+    <section class="mt-8" aria-labelledby="strava-title">
+      <h2 id="strava-title" class="section-title">Strava</h2>
       <p class="mt-1 text-ink-muted">
         Your Strava API application, from
         <a class="underline" href="https://www.strava.com/settings/api" target="_blank" rel="noopener">strava.com/settings/api</a>.

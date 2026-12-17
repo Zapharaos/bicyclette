@@ -39,7 +39,7 @@ describe('Admin', () => {
     return { el: fixture.nativeElement as HTMLElement, http };
   }
 
-  it('shows only the sections the roles allow', async () => {
+  it('shows only the tabs the roles allow', async () => {
     const { el, http } = await render(['admin.users.list']);
     http.expectOne('/api/v1/admin/users');
     http.expectOne('/api/v1/admin/roles');
@@ -56,9 +56,9 @@ describe('Admin', () => {
   it('turns Strava sign-in off, and keeps a config-locked switch disabled', async () => {
     const { el, http } = await render(['*']);
     http.expectOne('/api/v1/admin/settings/sign-in').flush(SWITCHES);
-    http.expectOne('/api/v1/admin/users').flush([]);
-    http.match('/api/v1/admin/roles').forEach((r) => r.flush(ROLES));
-    http.expectOne('/api/v1/admin/permissions').flush([]);
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Strava')!.click();
+    await settle();
+    http.expectOne('/api/v1/admin/settings/sign-in').flush(SWITCHES);
     await settle();
 
     expect(el.querySelector<HTMLInputElement>('#stravaSignUp')!.disabled).toBe(true);
@@ -73,12 +73,12 @@ describe('Admin', () => {
 
   it('explains why the last superadmin cannot step down', async () => {
     const { el, http } = await render(['*']);
-    http.expectOne('/api/v1/admin/settings/sign-in').flush(SWITCHES);
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('Riders'))!.click();
+    await settle();
     http.expectOne('/api/v1/admin/users').flush([
       { id: 'me', displayName: 'Ana', email: null, createdAt: '2026-12-17T00:00:00Z', providers: ['oidc'], roles: ['superadmin'] },
     ]);
     http.match('/api/v1/admin/roles').forEach((r) => r.flush(ROLES));
-    http.expectOne('/api/v1/admin/permissions').flush([]);
     await settle();
 
     el.querySelector<HTMLInputElement>('[aria-label="Roles of Ana"] input')!.click();

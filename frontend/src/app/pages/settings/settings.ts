@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
+import { LucideBike, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideUserRound, LucideWeight, LucideZap } from '@lucide/angular';
 import { finalize } from 'rxjs';
 
 import { AuthService, UserService } from '@core/api';
@@ -20,7 +21,7 @@ const LINK_ERRORS: Record<string, string> = {
 @Component({
   selector: 'app-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, LucideBike, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideUserRound, LucideWeight, LucideZap],
   templateUrl: './settings.html',
 })
 export class Settings {
@@ -34,6 +35,14 @@ export class Settings {
   /** ?linked= and ?link_error= after a link, bound by the router. */
   readonly linked = input<string>();
   readonly link_error = input<string>();
+
+  protected readonly tabs = [
+    { id: 'account', label: 'Account' },
+    { id: 'rider', label: 'Rider' },
+    { id: 'sign-in', label: 'Sign-in' },
+  ] as const;
+  /** Coming back from linking a provider opens Sign-in, where its result shows. */
+  protected readonly tab = linkedSignal<string>(() => (this.linked() || this.link_error() ? 'sign-in' : 'account'));
 
   /** Weight, FTP and max HR, for the ride's physics and zones. */
   protected readonly profile = signal(loadProfile());

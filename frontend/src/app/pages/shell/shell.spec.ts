@@ -23,11 +23,11 @@ describe('Shell', () => {
     expect(links).toEqual(['Ride', 'Routes', 'Activities', 'Settings']);
   });
 
-  it('shows the server as online when the health check answers', async () => {
+  it('says nothing about the server while it answers', async () => {
     const { fixture, http } = render();
     http.expectOne('/api/v1/health').flush('');
     await fixture.whenStable();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Server online');
+    expect((fixture.nativeElement as HTMLElement).querySelector('[role=status]')).toBeNull();
   });
 
   it('offers a retry when the server cannot be reached', async () => {

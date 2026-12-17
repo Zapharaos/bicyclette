@@ -12,8 +12,8 @@ import { Permission, Role, SUPERADMIN, explain } from './admin-api';
   selector: 'app-admin-roles',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="mt-10" aria-labelledby="roles-title">
-      <h2 id="roles-title" class="font-display text-2xl font-semibold uppercase">Roles</h2>
+    <section class="mt-8" aria-labelledby="roles-title">
+      <h2 id="roles-title" class="section-title">Roles</h2>
       <p class="mt-1 text-ink-muted">Superadmin can do everything and cannot be changed.</p>
       @if (error()) {
         <p class="mt-4 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">{{ error() }}</p>

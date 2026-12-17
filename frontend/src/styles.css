@@ -41,6 +41,25 @@
     color: var(--color-go-ink);
   }
 
+  /* Checkboxes in the app's palette; switches (.switch) draw themselves. */
+  input[type='checkbox']:not(.switch) {
+    @apply grid size-5 shrink-0 cursor-pointer appearance-none place-content-center rounded-md border-2 border-line bg-raised transition-colors hover:border-ink-muted disabled:cursor-not-allowed disabled:opacity-50;
+
+    &::after {
+      @apply size-3 scale-0 bg-go-ink content-[''];
+      clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+      transition: scale 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    &:checked {
+      @apply border-go bg-go;
+
+      &::after {
+        @apply scale-100;
+      }
+    }
+  }
+
   :focus-visible {
     outline: 2px solid var(--color-go);
     outline-offset: 3px;
@@ -81,6 +100,41 @@
 @layer components {
   .btn-quiet {
     @apply inline-flex min-h-11 items-center rounded-full border border-line px-5 font-medium text-ink transition-colors hover:border-ink hover:bg-raised;
+  }
+
+  /* Segmented control: one pill per section or period, the current one in signal green. */
+  .tabs {
+    @apply flex max-w-full gap-1 overflow-x-auto rounded-full border border-line p-1;
+  }
+
+  .tab {
+    @apply inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-4 font-medium text-ink-muted transition-colors hover:text-ink;
+
+    &[aria-pressed='true'] {
+      @apply bg-go text-go-ink;
+    }
+  }
+
+  /* An on/off switch: a checkbox that reads as a setting, not a list choice. */
+  .switch {
+    @apply relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-line transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+
+    &::after {
+      @apply absolute top-1 left-1 size-5 rounded-full bg-ink content-[''];
+      transition: translate 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    &:checked {
+      @apply bg-go;
+
+      &::after {
+        @apply translate-x-5 bg-go-ink;
+      }
+    }
+  }
+
+  .section-title {
+    @apply flex items-center gap-2 font-display text-2xl font-semibold uppercase;
   }
 }
 

@@ -9,33 +9,33 @@
       </svg>
     </a>
 
-    <ul class="flex flex-1 md:flex-none md:flex-col md:gap-1 md:px-2">
-      <li class="flex-1">
+    <ul class="flex flex-1 md:flex-col md:gap-1 md:px-2 md:pb-3">
+      <li class="flex-1 md:flex-none">
         <a routerLink="/ride" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
           <svg lucideBike class="size-6" aria-hidden="true"></svg>
           Ride
         </a>
       </li>
-      <li class="flex-1">
+      <li class="flex-1 md:flex-none">
         <a routerLink="/routes" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
           <svg lucideRoute class="size-6" aria-hidden="true"></svg>
           Routes
         </a>
       </li>
-      <li class="flex-1">
+      <li class="flex-1 md:flex-none">
         <a routerLink="/rides" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
           <svg lucideHistory class="size-6" aria-hidden="true"></svg>
           Activities
         </a>
       </li>
-      <li class="flex-1">
+      <li class="flex-1 md:mt-auto md:flex-none">
         <a routerLink="/settings" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
           <svg lucideSettings class="size-6" aria-hidden="true"></svg>
           Settings
         </a>
       </li>
       @if (isAdmin()) {
-        <li class="flex-1">
+        <li class="flex-1 md:flex-none">
           <a routerLink="/admin" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
             <svg lucideShieldCheck class="size-6" aria-hidden="true"></svg>
             Admin
@@ -44,22 +44,14 @@
       }
     </ul>
 
-    <p class="mt-auto hidden flex-col items-center gap-1.5 px-2 pb-5 text-center text-xs text-ink-muted md:flex" role="status">
-      <span
-        class="size-2 rounded-full"
-        [class.bg-go]="serverState() === 'online'"
-        [class.bg-stop]="serverState() === 'offline'"
-        [class.bg-line]="serverState() === 'checking'"
-      ></span>
-      @switch (serverState()) {
-        @case ('online') { Server online }
-        @case ('offline') {
-          Server offline
-          <button type="button" class="rounded px-1 font-medium text-ink underline underline-offset-4 hover:text-go" (click)="health.reload()">Retry</button>
-        }
-        @default { Checking server }
-      }
-    </p>
+    <!-- Only worth a glance when something is wrong: a ride cannot be saved without the server. -->
+    @if (serverState() === 'offline') {
+      <p class="hidden flex-col items-center gap-1.5 px-2 pb-5 text-center text-xs text-ink-muted md:flex" role="status">
+        <span class="size-2 rounded-full bg-stop" aria-hidden="true"></span>
+        Server offline
+        <button type="button" class="rounded px-1 font-medium text-ink underline underline-offset-4 hover:text-go" (click)="health.reload()">Retry</button>
+      </p>
+    }
   </nav>
 
   <router-outlet />
