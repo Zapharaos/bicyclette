@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
 
-import { BANDS, Point, bandOf, gradeAt, indexAt, km, metres, percent } from './route-data';
+import { BANDS, Point, bandOf, gradeAt, hoursMinutes, indexAt, km, metres, percent } from './route-data';
 
 const W = 1000;
 const H = 260;
@@ -39,13 +39,23 @@ const PAD = { top: 12, right: 8, bottom: 28, left: 64 };
           <circle [attr.cx]="c.x" [attr.cy]="c.y" r="6" class="fill-go stroke-ground" stroke-width="2" />
         }
       </svg>
-      <p class="mt-2 flex min-h-7 flex-wrap gap-x-6 font-display text-lg tabular-nums" aria-live="polite">
-        @if (hover(); as c) {
-          <span>{{ c.km }} km</span><span>{{ c.ele }} m</span><span class="flex items-center gap-2"><span class="size-3 rounded-full" [style.background]="c.color"></span>{{ c.gradeText }} %</span>
-        } @else {
-          <span class="font-sans text-base text-ink-muted">Point at the profile, or focus it and use the arrow keys.</span>
-        }
-      </p>
+      @if (hover(); as c) {
+        <!-- Beside the cursor, flipped to its left past the middle so it never leaves the chart. -->
+        <dl
+          class="pointer-events-none absolute top-2 z-10 grid w-max grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl border border-line bg-raised/95 px-4 py-3 text-sm shadow-lg shadow-black/40"
+          [style.left.%]="c.leftPct"
+          [style.transform]="c.flip ? 'translateX(calc(-100% - 14px))' : 'translateX(14px)'"
+          aria-live="polite"
+        >
+          <dt class="font-semibold">After</dt>
+          <dd class="text-right whitespace-nowrap tabular-nums">{{ c.km }} km <span class="text-ink-muted">({{ c.time }}, ↗ {{ c.climbed }} m)</span></dd>
+          <dt class="font-semibold">Elevation</dt>
+          <dd class="text-right tabular-nums">{{ c.ele }} m</dd>
+          <dt class="font-semibold">Incline</dt>
+          <dd class="flex items-center justify-end gap-2 tabular-nums">~ {{ c.gradeText }} %<span class="size-3 rounded-sm" [style.background]="c.color"></span></dd>
+        </dl>
+      }
+      <p class="mt-2 text-sm text-ink-muted">Point at the profile, or focus it and use the arrow keys.</p>
     </div>
   `,
 })
@@ -53,6 +63,23 @@ export class ElevationChart {
   readonly points = input.required<Point[]>();
   /** Index of the point under the cursor, shared with the map. */
   readonly cursor = model<number | null>(null);
+  /** km/h, for the time it takes to reach the cursor. */
+  readonly speed = input(0);
+
+  /** Metres climbed from the start to each point, counted like the route's total (1 m threshold). */
+  private readonly climbedTo = computed(() => {
+    const pts = this.points();
+    const out = new Array<number>(pts.length);
+    let ref = pts[0].ele;
+    let sum = 0;
+    pts.forEach((p, i) => {
+      const d = p.ele - ref;
+      if (d >= 1) sum += d;
+      if (Math.abs(d) >= 1) ref = p.ele;
+      out[i] = sum;
+    });
+    return out;
+  });
 
   protected readonly w = W;
   protected readonly h = H;
@@ -149,7 +176,19 @@ export class ElevationChart {
     const p = pts[i];
     const { x, y } = this.scale();
     const grade = gradeAt(pts, i);
-    return { x: x(p.dist), y: y(p.ele), km: km(p.dist), ele: metres(p.ele), gradeText: percent(grade), color: BANDS[bandOf(grade)].color };
+    const speed = this.speed();
+    return {
+      x: x(p.dist),
+      y: y(p.ele),
+      leftPct: (x(p.dist) / W) * 100,
+      flip: x(p.dist) > W / 2,
+      km: km(p.dist),
+      time: speed > 0 ? hoursMinutes(p.dist / (speed / 3.6)) : '–',
+      climbed: metres(this.climbedTo()[i]),
+      ele: metres(p.ele),
+      gradeText: percent(grade),
+      color: BANDS[bandOf(grade)].color,
+    };
   });
 
   protected readonly label = computed(() => {

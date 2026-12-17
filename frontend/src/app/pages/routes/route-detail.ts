@@ -108,7 +108,7 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent } from
             }
           </dl>
           <div class="mt-3 rounded-2xl border border-line bg-surface p-3 md:p-5">
-            <app-elevation-chart [points]="r.points" [(cursor)]="cursor" />
+            <app-elevation-chart [points]="r.points" [speed]="speed()" [(cursor)]="cursor" />
           </div>
 
           <h3 class="mt-6 text-lg font-semibold">Gradients</h3>
