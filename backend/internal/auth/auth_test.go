@@ -104,7 +104,7 @@ func newTestAuth(t *testing.T, registration bool) (*Auth, *memStore) {
 		"app.base_url":              "http://app.test",
 		"auth.jwt_signing_key":      "test-signing-key-test-signing-key",
 		"auth.jwt_ttl":              "1h",
-		"auth.token_encryption_key": "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
+		"auth.token_encryption_key": "test-token-encryption-key-test-token-key",
 		"auth.registration.enabled": registration,
 		"auth.strava.client_id":     "id",
 		"auth.strava.client_secret": "secret",

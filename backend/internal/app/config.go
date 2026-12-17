@@ -20,13 +20,13 @@ const (
 // devDefaults maps each signing/encryption secret to its insecure placeholder value.
 var devDefaults = map[string]string{ //nolint:gosec // known placeholders, refused in production
 	"auth.jwt_signing_key":      "dev-auth-key-CHANGE-THIS-IN-PRODUCTION",
-	"auth.token_encryption_key": "ZGV2LXRva2VuLWtleS1DSEFOR0UtSU4tUFJPRC0wMDA=",
+	"auth.token_encryption_key": "dev-token-key-CHANGE-THIS-IN-PRODUCTION",
 }
 
 // requiredKeys must be set in production; minLengthKeys must also be long enough.
 var (
 	requiredKeys  = []string{"auth.strava.client_id", "auth.strava.client_secret"}
-	minLengthKeys = map[string]int{"auth.jwt_signing_key": 32, "postgres.password": 12}
+	minLengthKeys = map[string]int{"auth.jwt_signing_key": 32, "auth.token_encryption_key": 32, "postgres.password": 12}
 )
 
 // isProductionEnv reports whether the app runs in production. APP_ENV=prod is the

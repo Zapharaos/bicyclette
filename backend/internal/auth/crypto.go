@@ -4,6 +4,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 )
 
@@ -13,11 +14,13 @@ type sealer struct {
 	aead cipher.AEAD
 }
 
-func newSealer(key []byte) (*sealer, error) {
-	if len(key) != 32 {
-		return nil, errors.New("token encryption key must be 32 bytes")
+// newSealer derives the AES-256 key from secret, a plain string like the JWT signing key.
+func newSealer(secret string) (*sealer, error) {
+	if secret == "" {
+		return nil, errors.New("auth.token_encryption_key is empty")
 	}
-	block, err := aes.NewCipher(key)
+	key := sha256.Sum256([]byte(secret))
+	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, err
 	}

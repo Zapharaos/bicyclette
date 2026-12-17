@@ -107,12 +107,12 @@ auth:
   # Expressed as a Golang duration. Default value: "720h" (30 days)
   jwt_ttl: "720h"
 
-  # Key encrypting the Strava tokens stored in the database (32 bytes, base64).
+  # Secret encrypting the Strava tokens stored in the database (at least 32 characters).
   # IMPORTANT: In production, override via BICYCLETTE_AUTH_TOKEN_ENCRYPTION_KEY.
-  # Generate one with: openssl rand -base64 32
+  # Generate one with: openssl rand -base64 48
   # Changing it makes stored Strava tokens unreadable: riders must sign in again.
-  # Default value: "ZGV2LXRva2VuLWtleS1DSEFOR0UtSU4tUFJPRC0wMDA="
-  token_encryption_key: "ZGV2LXRva2VuLWtleS1DSEFOR0UtSU4tUFJPRC0wMDA="
+  # Default value: "dev-token-key-CHANGE-THIS-IN-PRODUCTION"
+  token_encryption_key: "dev-token-key-CHANGE-THIS-IN-PRODUCTION"
 
   registration:
     # Let a Strava athlete who has never signed in create an account.
