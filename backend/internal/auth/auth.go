@@ -82,6 +82,7 @@ func (a *Auth) StravaLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 // StravaCallback finishes the sign-in and hands the frontend a one-time code.
+// Every failure redirects to the login page with an error code it can explain.
 //
 //	@Id				StravaCallback
 //	@Summary		Strava sign-in callback
@@ -93,7 +94,6 @@ func (a *Auth) StravaLogin(w http.ResponseWriter, r *http.Request) {
 //	@Param			error	query	string	false	"Set when the athlete refused"
 //	@Success		302
 //	@Router			/api/v1/auth/strava/callback [get]
-// Every failure redirects to the login page with an error code it can explain.
 func (a *Auth) StravaCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if _, ok := a.states.pop(q.Get("state")); !ok {
