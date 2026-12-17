@@ -114,6 +114,8 @@ auth:
   # Default value: "ZGV2LXRva2VuLWtleS1DSEFOR0UtSU4tUFJPRC0wMDA="
   token_encryption_key: "ZGV2LXRva2VuLWtleS1DSEFOR0UtSU4tUFJPRC0wMDA="
 
+  # registration.enabled, strava.sign_in and strava.sign_up can also be switched in the
+  # admin panel. A switch set to false here stays off: the panel cannot turn it on.
   registration:
     # Let people without an account create one when they first sign in.
     # When false, only existing riders can sign in (and link providers).

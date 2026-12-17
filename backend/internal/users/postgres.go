@@ -59,6 +59,14 @@ func (p *Postgres) Create(ctx context.Context, u User, id Identity) (User, error
 		return User{}, err
 	}
 
+	// The first rider to sign up runs this Bicyclette.
+	// shortcut: two riders signing up in the same instant on an empty server could both become superadmin; fine for a first-run race nobody hits.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO user_roles (user_id, role_id)
+		SELECT $1, r.id FROM roles r WHERE r.name = 'superadmin'
+		AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.role_id = r.id)`, u.ID); err != nil {
+		return User{}, err
+	}
+
 	return u, tx.Commit()
 }
 

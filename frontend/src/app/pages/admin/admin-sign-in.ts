@@ -1,0 +1,76 @@
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { HttpClient, httpResource } from '@angular/common/http';
+
+import { AuthConfigService } from '@core/auth/auth-config';
+import { environment } from '@environments/environment';
+import { AdminSwitches, Switches, explain } from './admin-api';
+
+const URL = `${environment.apiUrl}/api/v1/admin/settings/sign-in`;
+
+@Component({
+  selector: 'app-admin-sign-in',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="mt-10" aria-labelledby="sign-in-title">
+      <h2 id="sign-in-title" class="font-display text-2xl font-semibold uppercase">Sign-in</h2>
+      @if (error()) {
+        <p class="mt-4 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">{{ error() }}</p>
+      }
+      @if (switches.value(); as s) {
+        <ul class="mt-4 divide-y divide-line rounded-2xl border border-line bg-surface">
+          @for (row of rows; track row.key) {
+            @let locked = s.locked[row.key] || (row.strava && !s.stravaAvailable);
+            <li class="flex items-center gap-4 p-5">
+              <label [for]="row.key" class="min-w-0 flex-1">
+                <span class="font-semibold">{{ row.label }}</span>
+                <span class="block text-sm text-ink-muted">{{ locked ? 'Off in the server configuration.' : row.help }}</span>
+              </label>
+              <input
+                type="checkbox"
+                role="switch"
+                class="size-6 accent-go disabled:opacity-50"
+                [id]="row.key"
+                [checked]="s[row.key]"
+                [disabled]="locked || saving()"
+                (change)="save(s, row.key, $any($event.target).checked)"
+              />
+            </li>
+          }
+        </ul>
+      } @else if (switches.error()) {
+        <p class="mt-4 text-ink-muted">The settings could not be loaded. <button type="button" class="underline" (click)="switches.reload()">Retry</button></p>
+      }
+    </section>
+  `,
+})
+export class AdminSignIn {
+  private readonly http = inject(HttpClient);
+  private readonly authConfig = inject(AuthConfigService).config;
+  protected readonly switches = httpResource<AdminSwitches>(() => URL);
+  protected readonly saving = signal(false);
+  protected readonly error = signal<string | null>(null);
+
+  protected readonly rows: { key: keyof Switches; label: string; help: string; strava: boolean }[] = [
+    { key: 'registration', label: 'New accounts', help: 'People without an account can create one when they first sign in.', strava: false },
+    { key: 'stravaSignIn', label: 'Sign in with Strava', help: 'Shows Connect with Strava on the login page. Riders can still link Strava to upload rides.', strava: true },
+    { key: 'stravaSignUp', label: 'New accounts from Strava', help: 'Anyone has a Strava account: leave this off to have accounts come from your own sign-in.', strava: true },
+  ];
+
+  protected save(current: AdminSwitches, key: keyof Switches, value: boolean): void {
+    const next: Switches = { registration: current.registration, stravaSignIn: current.stravaSignIn, stravaSignUp: current.stravaSignUp, [key]: value };
+    this.saving.set(true);
+    this.error.set(null);
+    this.http.put<AdminSwitches>(URL, next).subscribe({
+      next: (saved) => {
+        this.switches.set(saved);
+        this.authConfig.reload();
+        this.saving.set(false);
+      },
+      error: (e) => {
+        this.error.set(explain(e));
+        this.switches.reload(); // put the toggle back to what the server has
+        this.saving.set(false);
+      },
+    });
+  }
+}

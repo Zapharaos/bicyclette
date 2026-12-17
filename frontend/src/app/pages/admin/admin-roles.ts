@@ -1,0 +1,106 @@
+import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { HttpClient, httpResource } from '@angular/common/http';
+
+import { environment } from '@environments/environment';
+import { Permission, Role, SUPERADMIN, explain } from './admin-api';
+
+const API = `${environment.apiUrl}/api/v1/admin`;
+
+@Component({
+  selector: 'app-admin-roles',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="mt-10" aria-labelledby="roles-title">
+      <h2 id="roles-title" class="font-display text-2xl font-semibold uppercase">Roles</h2>
+      <p class="mt-1 text-ink-muted">Superadmin can do everything and cannot be changed.</p>
+      @if (error()) {
+        <p class="mt-4 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">{{ error() }}</p>
+      }
+
+      @for (role of roles.value() ?? []; track role.id) {
+        <article class="mt-4 rounded-2xl border border-line bg-surface p-5" [attr.aria-label]="'Role ' + role.name">
+          <div class="flex items-center gap-4">
+            <h3 class="flex-1 text-lg font-semibold">{{ role.name }}</h3>
+            @if (canEdit() && role.name !== superadmin) {
+              <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="busy()" (click)="remove(role)">Delete</button>
+            }
+          </div>
+          @if (role.name !== superadmin) {
+            <ul class="mt-3 grid gap-x-6 sm:grid-cols-2">
+              @for (permission of grantable(); track permission.id) {
+                <li>
+                  <label class="flex min-h-11 items-center gap-3">
+                    <input
+                      type="checkbox"
+                      class="size-5 accent-go disabled:opacity-50"
+                      [checked]="role.permissions.includes(permission.value)"
+                      [disabled]="!canEdit() || busy()"
+                      (change)="toggle(role, permission.value, $any($event.target).checked)"
+                    />
+                    <span>{{ permission.description }}</span>
+                  </label>
+                </li>
+              }
+            </ul>
+          }
+        </article>
+      }
+
+      @if (canEdit()) {
+        <form class="mt-4 flex flex-wrap items-end gap-3" (submit)="$event.preventDefault(); create(name.value); name.value = ''">
+          <label class="flex flex-col gap-1">
+            <span class="text-sm text-ink-muted">New role</span>
+            <input #name required maxlength="100" class="min-h-11 rounded-xl border border-line bg-raised px-4" placeholder="coach" />
+          </label>
+          <button type="submit" class="btn-go disabled:opacity-60" [disabled]="busy()">Add role</button>
+        </form>
+      }
+    </section>
+  `,
+})
+export class AdminRoles {
+  private readonly http = inject(HttpClient);
+  readonly canEdit = input(false);
+
+  protected readonly superadmin = SUPERADMIN;
+  protected readonly roles = httpResource<Role[]>(() => `${API}/roles`);
+  private readonly permissions = httpResource<Permission[]>(() => `${API}/permissions`);
+  protected readonly busy = signal(false);
+  protected readonly error = signal<string | null>(null);
+
+  /** "*" belongs to superadmin alone. */
+  protected grantable(): Permission[] {
+    return (this.permissions.value() ?? []).filter((p) => p.value !== '*');
+  }
+
+  protected toggle(role: Role, permission: string, on: boolean): void {
+    const permissions = on ? [...role.permissions, permission] : role.permissions.filter((p) => p !== permission);
+    this.run(this.http.put(`${API}/roles/${role.id}`, { name: role.name, permissions }));
+  }
+
+  protected create(name: string): void {
+    if (name.trim()) this.run(this.http.post(`${API}/roles`, { name: name.trim(), permissions: [] }));
+  }
+
+  protected remove(role: Role): void {
+    if (confirm(`Delete the role "${role.name}"? Riders who have it lose its rights.`)) {
+      this.run(this.http.delete(`${API}/roles/${role.id}`));
+    }
+  }
+
+  private run(request: ReturnType<HttpClient['delete']>): void {
+    this.busy.set(true);
+    this.error.set(null);
+    request.subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.roles.reload();
+      },
+      error: (e) => {
+        this.busy.set(false);
+        this.error.set(explain(e));
+        this.roles.reload();
+      },
+    });
+  }
+}

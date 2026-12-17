@@ -10,6 +10,13 @@ export interface User {
   email: string | null;
   createdAt: string;
   identities: Identity[];
+  /** What the rider's roles allow; "*" allows everything. */
+  permissions: string[];
+}
+
+/** Whether the permissions allow permission ("*" allows everything). */
+export function can(permissions: readonly string[] | undefined, permission: string): boolean {
+  return !!permissions && (permissions.includes('*') || permissions.includes(permission));
 }
 
 /** Which sign-in providers this Bicyclette offers (GET /api/v1/auth/config). */

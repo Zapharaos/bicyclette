@@ -234,7 +234,7 @@ func newTestAuth(t *testing.T, override map[string]any) *testEnv {
 		viper.Set(k, v)
 	}
 	store := newMemStore()
-	a, err := New(store)
+	a, err := New(store, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -569,5 +569,66 @@ func TestSignOutRevokesTheToken(t *testing.T) {
 	}
 	if got := call(ok, "GET", "/api/v1/user/me", other); got != http.StatusOK {
 		t.Fatalf("other session = %d, want 200", got)
+	}
+}
+
+// memSettings is an in-memory SettingStore.
+type memSettings map[string]string
+
+func (m memSettings) Setting(_ context.Context, key string) (string, bool, error) {
+	v, ok := m[key]
+	return v, ok, nil
+}
+
+func (m memSettings) SetSetting(_ context.Context, key, value string) error {
+	m[key] = value
+	return nil
+}
+
+func TestAdminSwitches(t *testing.T) {
+	e := newTestAuth(t, map[string]any{"auth.strava.sign_up": false})
+	e.a.store = memSettings{}
+	put := func(body string) int {
+		rec := httptest.NewRecorder()
+		e.a.SetSwitches(rec, httptest.NewRequest("PUT", "/", strings.NewReader(body)))
+		return rec.Code
+	}
+
+	// The config locks Strava sign-up off: the admin cannot turn it on.
+	if got := put(`{"registration":true,"stravaSignIn":true,"stravaSignUp":true}`); got != http.StatusConflict {
+		t.Fatalf("unlocking = %d, want 409", got)
+	}
+
+	// The admin turns Strava sign-in off: the button goes and the server refuses it.
+	if got := put(`{"registration":true,"stravaSignIn":false,"stravaSignUp":false}`); got != http.StatusOK {
+		t.Fatalf("save = %d", got)
+	}
+	var cfg PublicConfig
+	_ = json.NewDecoder(e.do("GET", "/auth/config", "").Body).Decode(&cfg)
+	if len(cfg.SignIn) != 1 || cfg.SignIn[0].ID != "oidc" {
+		t.Fatalf("sign in = %+v", cfg.SignIn)
+	}
+	if loc := e.signIn(t, providerStrava, "good-code"); loc.Query().Get("error") != "provider-disabled" {
+		t.Fatalf("Strava sign-in redirected to %s", loc)
+	}
+	// Linking Strava stays possible: ride upload needs it.
+	if !strings.Contains(strings.Join(cfg.Linkable, ","), "strava") {
+		t.Fatal("Strava no longer linkable")
+	}
+
+	// The admin closes sign-ups: a new SSO user is refused.
+	if got := put(`{"registration":false,"stravaSignIn":false,"stravaSignUp":false}`); got != http.StatusOK {
+		t.Fatalf("save = %d", got)
+	}
+	if loc := e.signIn(t, providerOIDC, ""); loc.Query().Get("error") != "signups-closed" {
+		t.Fatalf("SSO sign-up redirected to %s", loc)
+	}
+
+	rec := httptest.NewRecorder()
+	e.a.GetSwitches(rec, httptest.NewRequest("GET", "/", nil))
+	var got AdminSwitches
+	_ = json.NewDecoder(rec.Body).Decode(&got)
+	if got.Registration || got.StravaSignIn || !got.Locked.StravaSignUp || got.Locked.StravaSignIn || !got.StravaAvailable {
+		t.Fatalf("switches = %+v", got)
 	}
 }
