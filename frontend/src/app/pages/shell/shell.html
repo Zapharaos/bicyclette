@@ -1,0 +1,53 @@
+<div class="min-h-dvh pb-16 md:pb-0 md:pl-24">
+  <nav
+    aria-label="Main"
+    class="fixed inset-x-0 bottom-0 z-10 flex h-16 border-t border-line bg-surface md:inset-y-0 md:right-auto md:h-auto md:w-24 md:flex-col md:border-t-0 md:border-r"
+  >
+    <a routerLink="/ride" class="hidden h-20 items-center justify-center text-go md:flex" aria-label="Bicyclette, go to Ride">
+      <!-- Brand mark: an elevation profile, the line every ride is drawn on. -->
+      <svg viewBox="0 0 40 24" class="w-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="2,20 10,14 15,17 24,6 30,11 38,4" />
+      </svg>
+    </a>
+
+    <ul class="flex flex-1 md:flex-none md:flex-col md:gap-1 md:px-2">
+      <li class="flex-1">
+        <a routerLink="/ride" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
+          <svg lucideBike class="size-6" aria-hidden="true"></svg>
+          Ride
+        </a>
+      </li>
+      <li class="flex-1">
+        <a routerLink="/routes" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
+          <svg lucideRoute class="size-6" aria-hidden="true"></svg>
+          Routes
+        </a>
+      </li>
+      <li class="flex-1">
+        <a routerLink="/settings" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
+          <svg lucideSettings class="size-6" aria-hidden="true"></svg>
+          Settings
+        </a>
+      </li>
+    </ul>
+
+    <p class="mt-auto hidden flex-col items-center gap-1.5 px-2 pb-5 text-center text-xs text-ink-muted md:flex" role="status">
+      <span
+        class="size-2 rounded-full"
+        [class.bg-go]="serverState() === 'online'"
+        [class.bg-stop]="serverState() === 'offline'"
+        [class.bg-line]="serverState() === 'checking'"
+      ></span>
+      @switch (serverState()) {
+        @case ('online') { Server online }
+        @case ('offline') {
+          Server offline
+          <button type="button" class="rounded px-1 font-medium text-ink underline underline-offset-4 hover:text-go" (click)="health.reload()">Retry</button>
+        }
+        @default { Checking server }
+      }
+    </p>
+  </nav>
+
+  <router-outlet />
+</div>

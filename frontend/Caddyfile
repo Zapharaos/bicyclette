@@ -1,0 +1,49 @@
+# Inside the frontend container: serves the app and forwards /api to the
+# backend, so the whole stack has a single entry point (same origin: no CORS).
+# HTTPS is done by the reverse proxy in front.
+{
+	admin off
+	auto_https off
+	servers {
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+	}
+}
+
+:80 {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Web Bluetooth (trainer, heart rate) is the one device API the app needs.
+		Permissions-Policy "bluetooth=(self), camera=(), microphone=(), geolocation=()"
+		# Strict CSP: only our own scripts and self-hosted fonts.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy {$BICYCLETTE_BACKEND:backend:3000} {
+			header_up X-Real-IP {client_ip}
+			header_up -True-Client-IP
+		}
+	}
+
+	handle {
+		root * /srv
+
+		# Bundles have hashed names: cache them for good; the entry point is always checked.
+		@hashed path_regexp -[0-9A-Z]{8}\.(js|css)$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@entry path / /index.html
+		header @entry Cache-Control "no-cache"
+
+		# Client-side routes all serve the app.
+		try_files {path} /index.html
+		file_server
+	}
+}
