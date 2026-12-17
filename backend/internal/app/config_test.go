@@ -11,7 +11,7 @@ import (
 func TestInsecureProductionSettings(t *testing.T) {
 	strong := map[string]any{
 		"auth.jwt_signing_key":      strings.Repeat("k", 40),
-		"auth.token_encryption_key": "c29tZS1yZWFsLWtleQ==",
+		"auth.token_encryption_key": "a-real-token-encryption-key-of-48-characters-xx",
 		"auth.strava.client_id":     "123",
 		"auth.strava.client_secret": "secret",
 		"postgres.password":         strings.Repeat("p", 12),
