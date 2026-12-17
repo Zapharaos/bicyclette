@@ -38,10 +38,10 @@ jobs:
           git -c http.extraheader="$auth" fetch -q --depth 1 origin "$GITHUB_REF"
           git checkout -q FETCH_HEAD
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       # A path context: Buildx must not clone the SHA-256 repository itself.
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: ./${{ matrix.app }}
           push: false
