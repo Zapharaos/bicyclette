@@ -13,21 +13,24 @@ type User struct {
 	ID          uuid.UUID `db:"id" json:"id" validate:"required"`
 	DisplayName string    `db:"display_name" json:"displayName" validate:"required"`
 	AvatarURL   string    `db:"avatar_url" json:"avatarUrl" validate:"required"`
+	Email       *string   `db:"email" json:"email"`
 	Username    *string   `db:"username" json:"username"`
 	// HasPassword: the account can sign in with username and password.
 	HasPassword bool      `db:"has_password" json:"hasPassword" validate:"required"`
 	CreatedAt   time.Time `db:"created_at" json:"createdAt" validate:"required"`
 }
 
-// Identity links a user to an account at a provider. Tokens are already encrypted.
+// Identity links a user to an account at a provider. Tokens are already encrypted;
+// only providers whose API we call later (Strava) have them.
 type Identity struct {
-	UserID         uuid.UUID `db:"user_id"`
-	Provider       string    `db:"provider"`
-	Subject        string    `db:"subject"`
-	AccessToken    []byte    `db:"access_token"`
-	RefreshToken   []byte    `db:"refresh_token"`
-	TokenExpiresAt time.Time `db:"token_expires_at"`
-	Scope          string    `db:"scope"`
+	UserID         uuid.UUID  `db:"user_id" json:"-"`
+	Provider       string     `db:"provider" json:"provider" validate:"required"`
+	Subject        string     `db:"subject" json:"-"`
+	AccessToken    []byte     `db:"access_token" json:"-"`
+	RefreshToken   []byte     `db:"refresh_token" json:"-"`
+	TokenExpiresAt *time.Time `db:"token_expires_at" json:"-"`
+	Scope          string     `db:"scope" json:"-"`
+	CreatedAt      time.Time  `db:"created_at" json:"linkedAt" validate:"required"`
 }
 
 // Store persists users and identities.
@@ -36,10 +39,18 @@ type Store interface {
 	Get(ctx context.Context, id uuid.UUID) (User, bool, error)
 	// FindByIdentity returns the user linked to provider+subject.
 	FindByIdentity(ctx context.Context, provider, subject string) (User, bool, error)
+	// FindByEmail returns the user with this email, ignoring case.
+	FindByEmail(ctx context.Context, email string) (User, bool, error)
 	// Create stores a new user and its first identity, and returns the user.
 	Create(ctx context.Context, u User, id Identity) (User, error)
-	// RecordLogin refreshes the profile and the identity tokens of a returning user.
+	// RecordLogin fills a missing avatar and refreshes the identity tokens of a returning user.
 	RecordLogin(ctx context.Context, u User, id Identity) error
+	// Link adds an identity to an existing user.
+	Link(ctx context.Context, id Identity) error
+	// Unlink removes the user's identity at provider.
+	Unlink(ctx context.Context, userID uuid.UUID, provider string) error
+	// Identities lists the providers the user can sign in with.
+	Identities(ctx context.Context, userID uuid.UUID) ([]Identity, error)
 	// FindByUsername returns the user with this username, ignoring case, and its password hash.
 	FindByUsername(ctx context.Context, username string) (User, []byte, bool, error)
 	// PasswordHash returns the user's password hash, nil when the account has no password.

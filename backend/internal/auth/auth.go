@@ -1,21 +1,26 @@
-// Package auth signs riders in with Strava and protects the API with JWTs.
+// Package auth signs riders in with Strava or an OpenID Connect provider (Authelia,
+// Authelia, Keycloak…) and protects the API with JWTs.
 //
-// Flow (backend-driven, like purch's SSO): the browser goes to /auth/strava/login,
-// Strava sends it back to /auth/strava/callback, the backend finds or creates the
-// user and redirects to the frontend with a one-time code, which the frontend
-// trades for the JWT at /auth/exchange, so the JWT never sits in a URL.
+// Flow (backend-driven, like purch and fihub): the browser goes to
+// /auth/{provider}/login, the provider sends it back to /auth/{provider}/callback,
+// the backend finds, links or creates the user and redirects to the frontend with
+// a one-time code, which the frontend trades for the JWT at /auth/exchange, so the
+// JWT never sits in a URL. A signed-in rider can also link another provider to
+// their account (POST /auth/{provider}/link).
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/users"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 	"golang.org/x/oauth2"
@@ -23,21 +28,23 @@ import (
 
 const (
 	providerStrava = "strava"
+	providerOIDC   = "oidc"
 	stateTTL       = 10 * time.Minute
 	ticketTTL      = time.Minute
 )
 
 // Auth holds the sign-in configuration and the user store.
 type Auth struct {
-	users        users.Store
-	strava       *oauth2.Config
-	sealer       *sealer
-	signingKey   []byte
-	tokenTTL     time.Duration
-	registration bool
-	appURL       string
-	states       *onceStore
-	tickets      *onceStore
+	users      users.Store
+	settings   Settings
+	strava     *oauth2.Config
+	oidc       *oidcClient
+	sealer     *sealer
+	signingKey []byte
+	tokenTTL   time.Duration
+	appURL     string
+	states     *onceStore
+	tickets    *onceStore
 }
 
 // New builds Auth from the auth.* settings.
@@ -51,114 +58,272 @@ func New(store users.Store) (*Auth, error) {
 		return nil, errors.New("auth.jwt_signing_key is empty")
 	}
 	return &Auth{
-		users:        store,
-		strava:       newStravaConfig(),
-		sealer:       s,
-		signingKey:   []byte(signingKey),
-		tokenTTL:     viper.GetDuration("auth.jwt_ttl"),
-		registration: viper.GetBool("auth.registration.enabled"),
-		appURL:       strings.TrimRight(viper.GetString("app.base_url"), "/"),
-		states:       newOnceStore(),
-		tickets:      newOnceStore(),
+		users:      store,
+		settings:   SettingsFromConfig(),
+		strava:     newStravaConfig(),
+		oidc:       &oidcClient{},
+		sealer:     s,
+		signingKey: []byte(signingKey),
+		tokenTTL:   viper.GetDuration("auth.jwt_ttl"),
+		appURL:     strings.TrimRight(viper.GetString("app.base_url"), "/"),
+		states:     newOnceStore(),
+		tickets:    newOnceStore(),
 	}, nil
 }
 
-// StravaLogin redirects the browser to Strava's consent page.
-//
-//	@Id				StravaLogin
-//	@Summary		Sign in with Strava
-//	@Description	Browser navigation, not an API call: redirects to Strava's consent page.
-//	@Tags			Auth
-//	@Success		302
-//	@Router			/api/v1/auth/strava/login [get]
-func (a *Auth) StravaLogin(w http.ResponseWriter, r *http.Request) {
-	state, err := randomToken()
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	a.states.put(state, providerStrava, stateTTL)
-	http.Redirect(w, r, a.strava.AuthCodeURL(state, oauth2.SetAuthURLParam("approval_prompt", "auto")), http.StatusFound)
+// flowState is bound to the CSRF state of a sign-in or link in progress.
+type flowState struct {
+	Provider string    `json:"p"`
+	Nonce    string    `json:"n,omitempty"`
+	Verifier string    `json:"v,omitempty"`
+	LinkUser uuid.UUID `json:"u,omitempty"` // set when a signed-in rider links this provider
 }
 
-// StravaCallback finishes the sign-in and hands the frontend a one-time code.
-// Every failure redirects to the login page with an error code it can explain.
+// externalAccount is what a provider told us about the person who just authorized.
+type externalAccount struct {
+	identity users.Identity
+	profile  users.User
+	// emailVerified: the provider vouches for profile.Email, so it may match an existing account.
+	emailVerified bool
+	// roles the provider gives the person (OIDC roles claim).
+	roles []string
+}
+
+// Login redirects the browser to the provider's sign-in page.
 //
-//	@Id				StravaCallback
-//	@Summary		Strava sign-in callback
-//	@Description	Strava sends the browser here. Redirects to the app's /auth/callback?code=<one-time code>, or to /login?error=<reason>.
+//	@Id				Login
+//	@Summary		Sign in with a provider
+//	@Description	Browser navigation, not an API call: redirects to the provider's sign-in page, or to /login?error=provider-disabled.
 //	@Tags			Auth
-//	@Param			state	query	string	true	"CSRF state from the login redirect"
-//	@Param			code	query	string	false	"Authorization code"
-//	@Param			scope	query	string	false	"Scopes the athlete granted"
-//	@Param			error	query	string	false	"Set when the athlete refused"
+//	@Param			provider	path	string	true	"strava or oidc"
 //	@Success		302
-//	@Router			/api/v1/auth/strava/callback [get]
-func (a *Auth) StravaCallback(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	if _, ok := a.states.pop(q.Get("state")); !ok {
-		a.toLogin(w, r, "expired") // unknown, replayed or stale state
+//	@Router			/api/v1/auth/{provider}/login [get]
+func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
+	provider := chi.URLParam(r, "provider")
+	if !a.settings.signInEnabled(provider) {
+		a.toLogin(w, r, "provider-disabled")
 		return
+	}
+	target, err := a.startFlow(r.Context(), flowState{Provider: provider})
+	if err != nil {
+		zap.L().Error("Sign-in: start", zap.String("provider", provider), zap.Error(err))
+		a.toLogin(w, r, "provider-unavailable")
+		return
+	}
+	http.Redirect(w, r, target, http.StatusFound)
+}
+
+type LinkResponse struct {
+	URL string `json:"url" validate:"required"`
+}
+
+// Link starts linking a provider to the signed-in rider. It answers the provider URL
+// to open: a plain redirect could not carry the rider's JWT.
+//
+//	@Id			Link
+//	@Summary	Start linking a provider to the signed-in rider
+//	@Tags		User
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		provider	path		string	true	"strava or oidc"
+//	@Success	200			{object}	LinkResponse
+//	@Failure	404			"Provider not linkable"
+//	@Router		/api/v1/auth/{provider}/link [post]
+func (a *Auth) Link(w http.ResponseWriter, r *http.Request) {
+	provider := chi.URLParam(r, "provider")
+	if !a.settings.linkable(provider) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	userID, _ := UserID(r.Context())
+	target, err := a.startFlow(r.Context(), flowState{Provider: provider, LinkUser: userID})
+	if err != nil {
+		zap.L().Error("Link: start", zap.String("provider", provider), zap.Error(err))
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, LinkResponse{URL: target})
+}
+
+func (a *Auth) startFlow(ctx context.Context, fs flowState) (string, error) {
+	state, err := randomToken()
+	if err != nil {
+		return "", err
+	}
+	var target string
+	switch fs.Provider {
+	case providerStrava:
+		target = a.strava.AuthCodeURL(state, oauth2.SetAuthURLParam("approval_prompt", "auto"))
+	case providerOIDC:
+		if fs.Nonce, err = randomToken(); err != nil {
+			return "", err
+		}
+		fs.Verifier = oauth2.GenerateVerifier()
+		if target, err = a.oidc.authURL(ctx, a.settings.OIDC, state, fs.Nonce, fs.Verifier); err != nil {
+			return "", err
+		}
+	default:
+		return "", errors.New("unknown provider")
+	}
+	raw, _ := json.Marshal(fs)
+	a.states.put(state, string(raw), stateTTL)
+	return target, nil
+}
+
+// Callback finishes a sign-in or a link. Every failure redirects to a page that can explain it.
+//
+//	@Id				Callback
+//	@Summary		Provider callback
+//	@Description	The provider sends the browser here. Redirects to /auth/callback?code=<one-time code> after a sign-in, to /settings?linked=<provider> after a link, or to /login?error=<reason> (/settings?error=<reason>).
+//	@Tags			Auth
+//	@Param			provider	path	string	true	"strava or oidc"
+//	@Param			state		query	string	true	"CSRF state from the login redirect"
+//	@Param			code		query	string	false	"Authorization code"
+//	@Param			error		query	string	false	"Set when the person refused"
+//	@Success		302
+//	@Router			/api/v1/auth/{provider}/callback [get]
+func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
+	provider := chi.URLParam(r, "provider")
+	q := r.URL.Query()
+
+	raw, ok := a.states.pop(q.Get("state"))
+	var fs flowState
+	if !ok || json.Unmarshal([]byte(raw), &fs) != nil || fs.Provider != provider {
+		a.toLogin(w, r, "expired") // unknown, replayed, stale or cross-provider state
+		return
+	}
+	fail := func(reason string, err error) {
+		if err != nil {
+			zap.L().Warn("Sign-in callback", zap.String("provider", provider), zap.String("reason", reason), zap.Error(err))
+		}
+		if fs.LinkUser != uuid.Nil {
+			http.Redirect(w, r, a.appURL+"/settings?link_error="+url.QueryEscape(reason), http.StatusFound)
+			return
+		}
+		a.toLogin(w, r, reason)
 	}
 	if q.Get("error") != "" || q.Get("code") == "" {
-		a.toLogin(w, r, "denied") // the rider pressed Cancel on Strava
+		fail("denied", nil) // the rider pressed Cancel at the provider
 		return
 	}
 
-	ath, tok, err := stravaExchange(r.Context(), a.strava, q.Get("code"))
+	var account externalAccount
+	var err error
+	switch provider {
+	case providerStrava:
+		account, err = a.stravaAccount(r.Context(), q.Get("code"), q.Get("scope"))
+	case providerOIDC:
+		account, err = a.oidc.account(r.Context(), a.settings.OIDC, q.Get("code"), fs)
+	}
 	if err != nil {
-		zap.L().Warn("Strava sign-in: exchange failed", zap.Error(err))
-		a.toLogin(w, r, "failed")
+		var reason reasonError
+		if errors.As(err, &reason) {
+			fail(string(reason), nil)
+		} else {
+			fail("failed", err)
+		}
 		return
 	}
 
-	identity, err := a.identity(ath, tok, q.Get("scope"))
-	if err != nil {
-		zap.L().Error("Strava sign-in: encrypt tokens", zap.Error(err))
-		a.toLogin(w, r, "failed")
-		return
-	}
-	profile := users.User{DisplayName: strings.TrimSpace(ath.Firstname + " " + ath.Lastname), AvatarURL: ath.Profile}
-
-	user, found, err := a.users.FindByIdentity(r.Context(), providerStrava, identity.Subject)
-	switch {
-	case err != nil:
-		zap.L().Error("Strava sign-in: find user", zap.Error(err))
-		a.toLogin(w, r, "failed")
-		return
-	case found:
-		profile.ID = user.ID
-		identity.UserID = user.ID
-		if err := a.users.RecordLogin(r.Context(), profile, identity); err != nil {
-			zap.L().Error("Strava sign-in: record login", zap.Error(err))
-			a.toLogin(w, r, "failed")
+	if fs.LinkUser != uuid.Nil {
+		if reason, err := a.link(r.Context(), fs.LinkUser, account); reason != "" || err != nil {
+			fail(reason, err)
 			return
 		}
-		user.DisplayName, user.AvatarURL = profile.DisplayName, profile.AvatarURL
-	case !a.registration:
-		a.toLogin(w, r, "signups-closed")
+		http.Redirect(w, r, a.appURL+"/settings?linked="+url.QueryEscape(provider), http.StatusFound)
 		return
-	default:
-		if user, err = a.users.Create(r.Context(), profile, identity); err != nil {
-			zap.L().Error("Strava sign-in: create user", zap.Error(err))
-			a.toLogin(w, r, "failed")
-			return
-		}
-		zap.L().Info("New rider signed up", zap.String("user", user.ID.String()))
+	}
+
+	if !a.settings.signInEnabled(provider) {
+		fail("provider-disabled", nil)
+		return
+	}
+	user, reason, err := a.resolve(r.Context(), account)
+	if reason != "" || err != nil {
+		fail(reason, err)
+		return
 	}
 
 	jwtToken, err := a.issueToken(user.ID)
 	if err != nil {
-		a.toLogin(w, r, "failed")
+		fail("failed", err)
 		return
 	}
 	ticket, err := randomToken()
 	if err != nil {
-		a.toLogin(w, r, "failed")
+		fail("failed", err)
 		return
 	}
 	a.tickets.put(ticket, jwtToken, ticketTTL)
 	http.Redirect(w, r, a.appURL+"/auth/callback?code="+url.QueryEscape(ticket), http.StatusFound)
+}
+
+// resolve finds the rider for an external account: already linked, else the
+// account with the same verified email (now linked), else a new account when
+// sign-ups are open for this provider.
+func (a *Auth) resolve(ctx context.Context, acc externalAccount) (users.User, string, error) {
+	user, found, err := a.users.FindByIdentity(ctx, acc.identity.Provider, acc.identity.Subject)
+	if err != nil {
+		return users.User{}, "failed", err
+	}
+	if found {
+		acc.profile.ID, acc.identity.UserID = user.ID, user.ID
+		return user, "", a.users.RecordLogin(ctx, acc.profile, acc.identity)
+	}
+
+	if acc.emailVerified && acc.profile.Email != nil {
+		user, found, err = a.users.FindByEmail(ctx, *acc.profile.Email)
+		if err != nil {
+			return users.User{}, "failed", err
+		}
+		if found {
+			acc.identity.UserID = user.ID
+			if err := a.users.Link(ctx, acc.identity); err != nil {
+				return users.User{}, "failed", err
+			}
+			acc.profile.ID = user.ID
+			return user, "", a.users.RecordLogin(ctx, acc.profile, acc.identity)
+		}
+	}
+
+	if !a.settings.signUpEnabled(acc.identity.Provider) {
+		return users.User{}, "signups-closed", nil
+	}
+	if !acc.emailVerified {
+		acc.profile.Email = nil // never store an address nobody vouched for: it could later claim someone's account
+	}
+	user, err = a.users.Create(ctx, acc.profile, acc.identity)
+	if err != nil {
+		return users.User{}, "failed", err
+	}
+	zap.L().Info("New rider signed up", zap.String("user", user.ID.String()), zap.String("provider", acc.identity.Provider))
+	return user, "", nil
+}
+
+// link attaches the external account to the signed-in rider.
+func (a *Auth) link(ctx context.Context, userID uuid.UUID, acc externalAccount) (string, error) {
+	owner, found, err := a.users.FindByIdentity(ctx, acc.identity.Provider, acc.identity.Subject)
+	if err != nil {
+		return "failed", err
+	}
+	acc.identity.UserID = userID
+	acc.profile = users.User{ID: userID} // linking never renames the rider
+	switch {
+	case found && owner.ID != userID:
+		return "already-linked", nil
+	case found:
+		return "", a.users.RecordLogin(ctx, acc.profile, acc.identity) // same account again: refresh its tokens
+	}
+	if ids, err := a.users.Identities(ctx, userID); err != nil {
+		return "failed", err
+	} else {
+		for _, id := range ids {
+			if id.Provider == acc.identity.Provider {
+				return "provider-taken", nil // already linked to another account at this provider
+			}
+		}
+	}
+	return "", a.users.Link(ctx, acc.identity)
 }
 
 type ExchangeRequest struct {
@@ -195,27 +360,60 @@ func (a *Auth) Exchange(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, ExchangeResponse{Token: token})
 }
 
-func (a *Auth) identity(ath athlete, tok *oauth2.Token, scope string) (users.Identity, error) {
-	access, err := a.sealer.seal(tok.AccessToken)
+// Unlink removes a provider from the signed-in rider, as long as another way to sign in remains.
+//
+//	@Id			Unlink
+//	@Summary	Unlink a provider
+//	@Tags		User
+//	@Security	Bearer
+//	@Param		provider	path	string	true	"strava or oidc"
+//	@Success	204
+//	@Failure	404	"Not linked"
+//	@Failure	409	"It is the last way to sign in"
+//	@Router		/api/v1/user/identities/{provider} [delete]
+func (a *Auth) Unlink(w http.ResponseWriter, r *http.Request) {
+	provider := chi.URLParam(r, "provider")
+	userID, _ := UserID(r.Context())
+	ids, err := a.users.Identities(r.Context(), userID)
 	if err != nil {
-		return users.Identity{}, err
+		zap.L().Error("Unlink: identities", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
 	}
-	refresh, err := a.sealer.seal(tok.RefreshToken)
-	if err != nil {
-		return users.Identity{}, err
+	linked, remaining := false, false
+	for _, id := range ids {
+		if id.Provider == provider {
+			linked = true
+		} else if a.settings.signInEnabled(id.Provider) {
+			remaining = true
+		}
 	}
-	return users.Identity{
-		Provider:       providerStrava,
-		Subject:        strconv.FormatInt(ath.ID, 10),
-		AccessToken:    access,
-		RefreshToken:   refresh,
-		TokenExpiresAt: tok.Expiry,
-		Scope:          scope,
-	}, nil
+	if !linked {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if hash, err := a.users.PasswordHash(r.Context(), userID); err == nil && hash != nil {
+		remaining = true
+	}
+	if !remaining {
+		w.WriteHeader(http.StatusConflict) // it is the rider's last way in
+		return
+	}
+	if err := a.users.Unlink(r.Context(), userID, provider); err != nil {
+		zap.L().Error("Unlink", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
+// reasonError is a sign-in failure the login page can explain.
+type reasonError string
+
+func (e reasonError) Error() string { return string(e) }
+
 func (a *Auth) toLogin(w http.ResponseWriter, r *http.Request, reason string) {
-	http.Redirect(w, r, a.appURL+"/login?error="+reason, http.StatusFound)
+	http.Redirect(w, r, a.appURL+"/login?error="+url.QueryEscape(reason), http.StatusFound)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

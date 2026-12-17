@@ -10,26 +10,45 @@
       <p class="mt-8 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3 text-ink" role="alert">{{ text }}</p>
     }
 
-    <!-- Strava's official button (brand guidelines 1.1), unmodified, at its 48px height. -->
-    <a [href]="stravaLogin" class="mt-8 inline-block rounded-md">
-      <img src="strava/connect-with-strava.svg" alt="Connect with Strava" width="237" height="48" />
-    </a>
-    <form class="mt-8 flex flex-col gap-3 border-t border-line pt-6" (ngSubmit)="signInWithPassword()">
-      <h2 class="text-sm font-semibold tracking-wide text-ink-muted uppercase">Or with a password</h2>
-      @if (passwordError(); as text) {
-        <p class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">{{ text }}</p>
+    <div class="mt-8 flex flex-col items-start gap-4">
+      @if (sso(); as provider) {
+        <a [href]="loginUrl('oidc')" class="btn-go inline-flex items-center gap-2">
+          @if (provider.iconUrl) {
+            <img [src]="provider.iconUrl" alt="" width="20" height="20" class="size-5 object-contain" />
+          }
+          Sign in with {{ provider.name }}
+        </a>
       }
-      <label class="flex flex-col gap-1">
-        <span class="text-sm">Username</span>
-        <input name="username" required autocomplete="username" class="min-h-11 rounded-xl border border-line bg-raised px-4" [ngModel]="username()" (ngModelChange)="username.set($event)" />
-      </label>
-      <label class="flex flex-col gap-1">
-        <span class="text-sm">Password</span>
-        <input name="password" type="password" required autocomplete="current-password" class="min-h-11 rounded-xl border border-line bg-raised px-4" [ngModel]="password()" (ngModelChange)="password.set($event)" />
-      </label>
-      <button type="submit" class="btn-quiet self-start disabled:opacity-60" [disabled]="signingIn()">{{ signingIn() ? 'Signing in…' : 'Sign in' }}</button>
-    </form>
+      @if (strava()) {
+        <!-- Strava's official button (brand guidelines 1.1), unmodified, at its 48px height. -->
+        <a [href]="loginUrl('strava')" class="inline-block rounded-md">
+          <img src="strava/connect-with-strava.svg" alt="Connect with Strava" width="237" height="48" />
+        </a>
+      }
+      @if (config.error()) {
+        <p class="text-ink-muted" role="alert">Bicyclette's server could not be reached. <button type="button" class="underline" (click)="config.reload()">Retry</button></p>
+      }
+    </div>
 
-    <p class="mt-4 text-sm text-ink-muted">Your Strava account is your Bicyclette account. Rides you finish can be uploaded to it.</p>
+    @if (config.value()?.password) {
+      @let others = (config.value()?.signIn?.length ?? 0) > 0;
+      <form class="flex flex-col gap-3" [class]="others ? 'mt-8 border-t border-line pt-6' : 'mt-4'" (ngSubmit)="signInWithPassword()">
+        @if (others) {
+          <h2 class="text-sm font-semibold tracking-wide text-ink-muted uppercase">Or with a password</h2>
+        }
+        @if (passwordError(); as text) {
+          <p class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">{{ text }}</p>
+        }
+        <label class="flex flex-col gap-1">
+          <span class="text-sm">Username</span>
+          <input name="username" required autocomplete="username" class="min-h-11 rounded-xl border border-line bg-raised px-4" [ngModel]="username()" (ngModelChange)="username.set($event)" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-sm">Password</span>
+          <input name="password" type="password" required autocomplete="current-password" class="min-h-11 rounded-xl border border-line bg-raised px-4" [ngModel]="password()" (ngModelChange)="password.set($event)" />
+        </label>
+        <button type="submit" class="btn-quiet self-start disabled:opacity-60" [disabled]="signingIn()">{{ signingIn() ? 'Signing in…' : 'Sign in' }}</button>
+      </form>
+    }
   </div>
 </main>

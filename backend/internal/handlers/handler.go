@@ -20,14 +20,20 @@ func GetHealth(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// GetMe returns the signed-in user.
+// Me is the signed-in rider with the providers linked to the account.
+type Me struct {
+	users.User
+	Identities []users.Identity `json:"identities" validate:"required"`
+}
+
+// GetMe returns the signed-in user and the providers linked to the account.
 //
 //	@Id			GetMe
 //	@Summary	The signed-in rider
 //	@Tags		User
 //	@Produce	json
 //	@Security	Bearer
-//	@Success	200	{object}	users.User
+//	@Success	200	{object}	Me
 //	@Failure	401	"Not signed in"
 //	@Router		/api/v1/user/me [get]
 func GetMe(store users.Store) http.HandlerFunc {
@@ -44,7 +50,13 @@ func GetMe(store users.Store) http.HandlerFunc {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		ids, err := store.Identities(r.Context(), id)
+		if err != nil {
+			zap.L().Error("GetMe identities", zap.Error(err))
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(u)
+		_ = json.NewEncoder(w).Encode(Me{User: u, Identities: ids})
 	}
 }
