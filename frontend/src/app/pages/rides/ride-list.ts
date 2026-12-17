@@ -30,7 +30,8 @@ const COLUMNS: { key: SortKey; label: string; right?: boolean }[] = [
     @if (rides().length === 0) {
       <p class="rounded-2xl border border-line bg-surface p-5 text-ink-muted">No rides yet.</p>
     } @else {
-      <div class="overflow-x-auto rounded-2xl border border-line bg-surface">
+      <!-- relative: keeps the sr-only labels inside, or they widen the whole page on phones. -->
+      <div class="relative overflow-x-auto rounded-2xl border border-line bg-surface">
         <table class="w-full text-left tabular-nums">
           <thead class="text-sm text-ink-muted">
             <tr class="border-b border-line">

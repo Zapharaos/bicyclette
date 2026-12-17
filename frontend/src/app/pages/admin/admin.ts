@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { LucideActivity, LucideArrowLeft, LucideLogIn, LucideShield, LucideShieldCheck, LucideUsers } from '@lucide/angular';
 
 import { CurrentUser } from '@core/auth/current-user';
 import { can } from '@core/auth/permissions';
@@ -12,28 +14,51 @@ import { AdminStrava } from './admin-strava';
 @Component({
   selector: 'app-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminRiders, AdminRoles, AdminSignIn, AdminSso, AdminStrava],
+  imports: [AdminRiders, AdminRoles, AdminSignIn, AdminSso, AdminStrava, RouterLink, LucideActivity, LucideArrowLeft, LucideLogIn, LucideShield, LucideShieldCheck, LucideUsers],
   template: `
     <main class="page">
+      <a routerLink="/settings" class="-mt-2 mb-2 inline-flex min-h-11 items-center gap-2 text-ink-muted hover:text-ink md:hidden">
+        <svg lucideArrowLeft class="size-5" aria-hidden="true"></svg> Settings
+      </a>
       <h1 class="page-title">Admin</h1>
       <p class="page-lede">Who can sign in to this Bicyclette, and what each rider may change.</p>
       @if (user.isLoading()) {
         <p class="mt-10 text-ink-muted">Loading…</p>
+      } @else if (tabs().length) {
+        <div class="tabs mt-6 w-fit sm:mt-8" role="group" aria-label="Admin section">
+          @for (t of tabs(); track t.id) {
+            <button type="button" class="tab" [attr.aria-pressed]="tab() === t.id" (click)="tab.set(t.id)">
+              @switch (t.id) {
+                @case ('sign-in') { <svg lucideLogIn class="size-5" aria-hidden="true"></svg> }
+                @case ('strava') { <svg lucideActivity class="size-5" aria-hidden="true"></svg> }
+                @case ('sso') { <svg lucideShieldCheck class="size-5" aria-hidden="true"></svg> }
+                @case ('riders') { <svg lucideUsers class="size-5" aria-hidden="true"></svg> }
+                @case ('roles') { <svg lucideShield class="size-5" aria-hidden="true"></svg> }
+              }
+              <span class="tab-label">{{ t.label }}</span>
+            </button>
+          }
+        </div>
+        @switch (tab()) {
+          @case ('sign-in') {
+            <app-admin-sign-in />
+          }
+          @case ('strava') {
+            <app-admin-strava (saved)="stravaSwitches.reload()" />
+            <app-admin-sign-in group="strava" #stravaSwitches />
+          }
+          @case ('sso') {
+            <app-admin-sso />
+          }
+          @case ('riders') {
+            <app-admin-riders [canEdit]="allows('admin.users.roles.update')" [isSuperadmin]="allows('*')" />
+          }
+          @case ('roles') {
+            <app-admin-roles [canEdit]="allows('admin.roles.update')" />
+          }
+        }
       } @else {
-        @if (allows('admin.settings.update')) {
-          <app-admin-sign-in #signIn />
-          <app-admin-strava (saved)="signIn.reload()" />
-          <app-admin-sso />
-        }
-        @if (allows('admin.users.list')) {
-          <app-admin-riders [canEdit]="allows('admin.users.roles.update')" [isSuperadmin]="allows('*')" />
-        }
-        @if (allows('admin.roles.list')) {
-          <app-admin-roles [canEdit]="allows('admin.roles.update')" />
-        }
-        @if (!anything()) {
-          <p class="empty text-ink-muted">Your roles give you no admin rights.</p>
-        }
+        <p class="empty text-ink-muted">Your roles give you no admin rights.</p>
       }
     </main>
   `,
@@ -41,9 +66,17 @@ import { AdminStrava } from './admin-strava';
 export class Admin {
   protected readonly user = inject(CurrentUser).user;
   private readonly permissions = computed(() => this.user.value()?.permissions);
-  protected readonly anything = computed(() =>
-    ['admin.settings.update', 'admin.users.list', 'admin.roles.list'].some((p) => this.allows(p)),
+  /** One tab per section the roles allow, the first one open. */
+  protected readonly tabs = computed(() =>
+    [
+      { id: 'sign-in', label: 'Sign-in', permission: 'admin.settings.update' },
+      { id: 'strava', label: 'Strava', permission: 'admin.settings.update' },
+      { id: 'sso', label: 'Single sign-on', permission: 'admin.settings.update' },
+      { id: 'riders', label: 'Riders', permission: 'admin.users.list' },
+      { id: 'roles', label: 'Roles', permission: 'admin.roles.list' },
+    ].filter((t) => this.allows(t.permission)),
   );
+  protected readonly tab = linkedSignal(() => this.tabs()[0]?.id);
 
   protected allows(permission: string): boolean {
     return can(this.permissions(), permission);

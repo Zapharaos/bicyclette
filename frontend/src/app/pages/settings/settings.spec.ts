@@ -54,7 +54,10 @@ describe('Settings sign-in methods', () => {
       identities: identities.map((provider) => ({ provider, linkedAt: '2026-12-17T00:00:00Z' })),
     });
     await fixture.whenStable();
-    return { el: fixture.nativeElement as HTMLElement, http };
+    const el = fixture.nativeElement as HTMLElement;
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('Sign-in'))!.click();
+    await fixture.whenStable();
+    return { el, http };
   }
 
   it('offers to link Strava and never to remove the last way in', async () => {

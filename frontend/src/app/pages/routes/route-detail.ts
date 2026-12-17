@@ -47,25 +47,25 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent, saveR
         <p class="mt-6 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">This route could not be loaded. It may have been deleted.</p>
       }
       @if (route.value(); as r) {
-        <div class="mt-2 flex flex-wrap items-end gap-4">
-          <h1 class="page-title flex-1 break-words">{{ r.name }}</h1>
+        <div class="mt-2 flex flex-wrap items-end gap-3 sm:gap-4">
+          <h1 class="page-title basis-full break-words max-sm:text-3xl sm:flex-1 sm:basis-auto">{{ r.name }}</h1>
           <a [routerLink]="['/ride', r.id]" class="btn-go">Ride this route</a>
           <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="busy()" (click)="remove(r.id, r.name)">Delete</button>
         </div>
 
-        <ul class="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 font-display text-2xl font-semibold tabular-nums" aria-label="Route summary">
+        <ul class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 font-display text-xl font-semibold tabular-nums sm:mt-5 sm:gap-x-6 sm:gap-y-3 sm:text-2xl" aria-label="Route summary">
           <li class="rounded-md bg-ink px-2.5 py-0.5 font-sans text-sm font-semibold text-ground" title="Our rating, from distance and climbing">{{ rating() }}</li>
           <li class="flex items-center gap-2" title="Time at the average speed">
-            <svg lucideTimer class="size-6 text-ink-muted" aria-hidden="true"></svg>
+            <svg lucideTimer class="size-5 text-ink-muted sm:size-6" aria-hidden="true"></svg>
             <span class="sr-only">Duration</span>{{ duration() }}
           </li>
           <li class="flex items-center gap-2">
-            <svg lucideMoveHorizontal class="size-6 text-ink-muted" aria-hidden="true"></svg>
-            <span class="sr-only">Distance</span>{{ km(r.distanceM) }}<span class="text-lg text-ink-muted">km</span>
+            <svg lucideMoveHorizontal class="size-5 text-ink-muted sm:size-6" aria-hidden="true"></svg>
+            <span class="sr-only">Distance</span>{{ km(r.distanceM) }}<span class="text-base text-ink-muted sm:text-lg">km</span>
           </li>
           <li>
             <label class="flex items-center gap-2" title="Your average speed: the time follows it">
-              <svg lucideGauge class="size-6 text-ink-muted" aria-hidden="true"></svg>
+              <svg lucideGauge class="size-5 text-ink-muted sm:size-6" aria-hidden="true"></svg>
               <span class="sr-only">Average speed</span>
               <input
                 type="number"
@@ -77,26 +77,26 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent, saveR
                 [value]="speed()"
                 (change)="setSpeed(r.id, $any($event.target))"
               />
-              <span class="text-lg text-ink-muted">km/h</span>
+              <span class="text-base text-ink-muted sm:text-lg">km/h</span>
             </label>
           </li>
           <li class="flex items-center gap-2">
-            <svg lucideArrowUpRight class="size-6 text-ink-muted" aria-hidden="true"></svg>
-            <span class="sr-only">Uphill</span>{{ metres(r.elevationGainM) }}<span class="text-lg text-ink-muted">m</span>
+            <svg lucideArrowUpRight class="size-5 text-ink-muted sm:size-6" aria-hidden="true"></svg>
+            <span class="sr-only">Uphill</span>{{ metres(r.elevationGainM) }}<span class="text-base text-ink-muted sm:text-lg">m</span>
           </li>
           <li class="flex items-center gap-2">
-            <svg lucideArrowDownRight class="size-6 text-ink-muted" aria-hidden="true"></svg>
-            <span class="sr-only">Downhill</span>{{ metres(r.elevationLossM) }}<span class="text-lg text-ink-muted">m</span>
+            <svg lucideArrowDownRight class="size-5 text-ink-muted sm:size-6" aria-hidden="true"></svg>
+            <span class="sr-only">Downhill</span>{{ metres(r.elevationLossM) }}<span class="text-base text-ink-muted sm:text-lg">m</span>
           </li>
         </ul>
 
-        <app-route-map class="mt-6" [points]="r.points" [cursor]="cursor()" />
+        <app-route-map class="mt-4 sm:mt-6" [points]="r.points" [cursor]="cursor()" />
 
         <section class="mt-8" aria-labelledby="profile-title">
-          <h2 id="profile-title" class="font-display text-2xl font-semibold uppercase">Elevation</h2>
+          <h2 id="profile-title" class="section-title">Elevation</h2>
           <dl class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             @for (s of elevationStats(); track s.label) {
-              <div class="rounded-2xl border border-line bg-surface px-4 py-3">
+              <div class="rounded-2xl border border-line bg-surface px-3 py-2.5 sm:px-4 sm:py-3">
                 <dt class="flex items-center gap-2 text-sm text-ink-muted">
                   @switch (s.icon) {
                     @case ('up') { <svg lucideArrowUpRight class="size-4" aria-hidden="true"></svg> }
@@ -107,7 +107,7 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent, saveR
                   }
                   {{ s.label }}
                 </dt>
-                <dd class="font-display text-3xl font-semibold tabular-nums">{{ s.value }}<span class="ml-1 text-lg text-ink-muted">{{ s.unit }}</span></dd>
+                <dd class="font-display text-2xl font-semibold tabular-nums sm:text-3xl">{{ s.value }}<span class="ml-1 text-lg text-ink-muted">{{ s.unit }}</span></dd>
               </div>
             }
           </dl>
@@ -130,7 +130,7 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent, saveR
         </section>
 
         <section class="mt-8" aria-labelledby="history-title">
-          <h2 id="history-title" class="font-display text-2xl font-semibold uppercase">Your rides here</h2>
+          <h2 id="history-title" class="section-title">Your rides here</h2>
           @if (rides.value(); as list) {
             <app-ride-list class="mt-3 block" [rides]="list" [showRoute]="false" />
           }

@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
+import { LucideBike, LucideChevronRight, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideShieldCheck, LucideUserRound, LucideWeight, LucideZap } from '@lucide/angular';
 import { finalize } from 'rxjs';
 
 import { AuthService, UserService } from '@core/api';
@@ -20,7 +21,7 @@ const LINK_ERRORS: Record<string, string> = {
 @Component({
   selector: 'app-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, LucideBike, LucideChevronRight, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideShieldCheck, LucideUserRound, LucideWeight, LucideZap],
   templateUrl: './settings.html',
 })
 export class Settings {
@@ -30,10 +31,20 @@ export class Settings {
   private readonly router = inject(Router);
   protected readonly user = inject(CurrentUser).user;
   private readonly config = inject(AuthConfigService).config;
+  /** Phones have no Admin entry in the bottom bar: Settings links to it instead. */
+  protected readonly isAdmin = computed(() => (this.user.value()?.permissions ?? []).some((p) => p === '*' || p.startsWith('admin.')));
 
   /** ?linked= and ?link_error= after a link, bound by the router. */
   readonly linked = input<string>();
   readonly link_error = input<string>();
+
+  protected readonly tabs = [
+    { id: 'account', label: 'Account' },
+    { id: 'rider', label: 'Rider' },
+    { id: 'sign-in', label: 'Sign-in' },
+  ] as const;
+  /** Coming back from linking a provider opens Sign-in, where its result shows. */
+  protected readonly tab = linkedSignal<string>(() => (this.linked() || this.link_error() ? 'sign-in' : 'account'));
 
   /** Weight, FTP and max HR, for the ride's physics and zones. */
   protected readonly profile = signal(loadProfile());

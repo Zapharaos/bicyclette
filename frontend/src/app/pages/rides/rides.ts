@@ -11,18 +11,18 @@ import { RideList } from './ride-list';
   imports: [RideList],
   template: `
     <main class="page">
-      <h1 class="page-title">History</h1>
+      <h1 class="page-title">Activities</h1>
       <p class="page-lede">Every ride you finished or ended, with how it went.</p>
       @if (rides.error()) {
         <p class="mt-6 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">Your rides could not be loaded. <button type="button" class="underline" (click)="rides.reload()">Retry</button></p>
       }
       @if (rides.value(); as list) {
         @if (list.length) {
-          <dl class="mt-6 grid grid-cols-3 gap-3">
+          <dl class="mt-5 grid grid-cols-3 gap-2 sm:mt-6 sm:gap-3">
             @for (t of totals(); track t.label) {
-              <div class="rounded-2xl border border-line bg-surface px-4 py-3">
+              <div class="rounded-2xl border border-line bg-surface px-3 py-2.5 sm:px-4 sm:py-3">
                 <dt class="text-sm text-ink-muted">{{ t.label }}</dt>
-                <dd class="font-display text-3xl font-semibold tabular-nums">{{ t.value }}</dd>
+                <dd class="font-display text-2xl font-semibold whitespace-nowrap tabular-nums sm:text-3xl">{{ t.value }}</dd>
               </div>
             }
           </dl>

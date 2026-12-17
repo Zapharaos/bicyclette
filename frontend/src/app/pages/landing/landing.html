@@ -1,0 +1,92 @@
+<header class="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 md:px-10">
+  <a routerLink="/" class="flex items-center gap-3 font-display text-2xl font-semibold tracking-tight uppercase">
+    <svg viewBox="0 0 40 26" class="w-9 text-go" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="15" r="7" /><circle cx="30" cy="15" r="7" /><polyline points="10,15 18,15 15,7 10,15" /><polyline points="18,15 27,9" /><polyline points="15,7 26,7 30,15" /><path d="M13 5.5h4.5M26 7l1.5-2.5h3" />
+    </svg>
+    Bicyclette
+  </a>
+  <nav class="flex items-center gap-6">
+    <a href="https://github.com/Zapharaos/bicyclette" class="inline-flex items-center gap-2 text-ink-muted hover:text-ink" rel="noopener">
+      <svg viewBox="0 0 16 16" class="size-5" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      GitHub
+    </a>
+    <a routerLink="/login" class="btn-quiet">Sign in</a>
+  </nav>
+</header>
+
+<main>
+  <section class="mx-auto max-w-6xl px-5 pt-10 md:px-10 md:pt-20">
+    <h1 class="max-w-[14ch] font-display text-6xl leading-[0.9] font-semibold tracking-tight text-balance uppercase md:text-8xl">
+      Ride real roads from your pain cave
+    </h1>
+    <p class="mt-6 max-w-[52ch] text-xl text-ink-muted">
+      Bicyclette turns your home trainer into the climb you imported: it follows the slope, shows you where you are on the profile,
+      and sends the ride to Strava when you are done.
+    </p>
+    <div class="mt-10 flex flex-wrap items-center gap-4">
+      <a routerLink="/login" class="btn-go min-h-14 px-8 text-lg">Start riding</a>
+      <a href="#how" class="text-ink-muted underline underline-offset-4 hover:text-ink">How it works</a>
+    </div>
+  </section>
+
+  <figure class="mt-16 md:mt-24" aria-hidden="true">
+    <svg viewBox="0 0 1000 260" preserveAspectRatio="none" class="block h-48 w-full md:h-72">
+      <defs>
+        <linearGradient id="landing-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="[stop-color:var(--color-go)]" stop-opacity="0.35" />
+          <stop offset="1" class="[stop-color:var(--color-go)]" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <path class="profile-fill" [attr.d]="profile + ' L1000,260 L0,260 Z'" fill="url(#landing-fill)" />
+      <path class="profile-line stroke-go" [attr.d]="profile" pathLength="1" fill="none" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+    </svg>
+  </figure>
+
+  <section class="relative mx-auto -mt-24 max-w-6xl px-5 pb-20 md:-mt-40 md:px-10 md:pb-28">
+    <img src="landing/route.png" width="1440" height="900" alt="A route page: the road on a map, with its distance, climbing and estimated time" class="w-full rounded-2xl border border-line shadow-[0_24px_60px_-12px_rgb(0_0_0/0.6)]" />
+  </section>
+
+  <section id="how" class="border-t border-line bg-surface">
+    <div class="mx-auto max-w-6xl px-5 py-20 md:px-10 md:py-28">
+      <h2 class="font-display text-4xl font-semibold tracking-tight uppercase md:text-5xl">Three things, done well</h2>
+      <ol class="mt-12 grid gap-10 md:grid-cols-3 md:gap-12">
+        @for (step of steps; track step.title) {
+          <li class="border-t-2 border-go pt-5">
+            <h3 class="font-display text-2xl font-semibold uppercase">{{ step.title }}</h3>
+            <p class="mt-2 text-lg text-ink-muted">{{ step.text }}</p>
+          </li>
+        }
+      </ol>
+    </div>
+  </section>
+
+  <section class="mx-auto max-w-6xl px-5 pt-20 md:px-10 md:pt-28">
+    <div class="grid gap-8 md:grid-cols-2">
+      <figure>
+        <img src="landing/ride.png" width="1440" height="900" loading="lazy" alt="The ride page: the route to ride again and this week's totals" class="w-full rounded-xl border border-line" />
+        <figcaption class="mt-3 text-ink-muted">Pick up where you left off, and see your week at a glance.</figcaption>
+      </figure>
+      <figure>
+        <img src="landing/activities.png" width="1440" height="900" loading="lazy" alt="Activities: every ride with time, distance, speed and power" class="w-full rounded-xl border border-line" />
+        <figcaption class="mt-3 text-ink-muted">Every ride kept, with speed, power and heart rate.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="mx-auto max-w-6xl px-5 py-20 md:px-10 md:py-28">
+    <h2 class="max-w-[20ch] font-display text-4xl font-semibold tracking-tight uppercase md:text-5xl">Made to be read from the saddle</h2>
+    <p class="mt-4 max-w-[60ch] text-lg text-ink-muted">
+      Big numbers, few controls and a dark screen for a dim room. Set up your routes seated; once you are on the bike, a glance is enough.
+    </p>
+    <div class="mt-8 flex flex-wrap items-center gap-6">
+      <a routerLink="/login" class="btn-go">Sign in and ride</a>
+      <a href="https://github.com/Zapharaos/bicyclette" class="text-ink-muted underline underline-offset-4 hover:text-ink" rel="noopener">Host your own, it's open source</a>
+    </div>
+  </section>
+</main>
+
+<footer class="border-t border-line">
+  <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-sm text-ink-muted md:px-10">
+    <p>Bicyclette, an indoor cycling app for one rider.</p>
+    <a href="https://github.com/Zapharaos/bicyclette" class="underline underline-offset-4 hover:text-ink" rel="noopener">Source on GitHub</a>
+  </div>
+</footer>

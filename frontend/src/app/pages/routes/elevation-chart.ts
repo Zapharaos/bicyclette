@@ -14,7 +14,7 @@ const PAD = { top: 12, right: 8, bottom: 28, left: 64 };
     <div class="relative">
       <svg
         [attr.viewBox]="'0 0 ' + w + ' ' + h"
-        class="block w-full touch-none select-none"
+        class="block w-full touch-pan-y select-none"
         tabindex="0"
         role="img"
         [attr.aria-label]="label()"
@@ -40,22 +40,22 @@ const PAD = { top: 12, right: 8, bottom: 28, left: 64 };
         }
       </svg>
       @if (hover(); as c) {
-        <!-- Beside the cursor, flipped to its left past the middle so it never leaves the chart. -->
+        <!-- Beside the cursor, flipped to its left past the middle so it never leaves the chart; on phones, a strip above the chart. -->
         <dl
-          class="pointer-events-none absolute top-2 z-10 grid w-max grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl border border-line bg-raised/95 px-4 py-3 text-sm shadow-lg shadow-black/40"
+          class="pointer-events-none absolute top-2 z-10 grid w-max max-sm:-top-2 max-sm:right-0 max-sm:left-0! max-sm:w-auto max-sm:-translate-y-full max-sm:transform-none! max-sm:px-3 max-sm:py-2 max-sm:text-xs grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl border border-line bg-raised/95 px-4 py-3 text-sm shadow-lg shadow-black/40"
           [style.left.%]="c.leftPct"
           [style.transform]="c.flip ? 'translateX(calc(-100% - 14px))' : 'translateX(14px)'"
           aria-live="polite"
         >
           <dt class="font-semibold">After</dt>
-          <dd class="text-right whitespace-nowrap tabular-nums">{{ c.km }} km <span class="text-ink-muted">({{ c.time }}, ↗ {{ c.climbed }} m)</span></dd>
+          <dd class="text-right tabular-nums sm:whitespace-nowrap">{{ c.km }} km <span class="text-ink-muted">({{ c.time }}, ↗ {{ c.climbed }} m)</span></dd>
           <dt class="font-semibold">Elevation</dt>
           <dd class="text-right tabular-nums">{{ c.ele }} m</dd>
           <dt class="font-semibold">Incline</dt>
           <dd class="flex items-center justify-end gap-2 tabular-nums">~ {{ c.gradeText }} %<span class="size-3 rounded-sm" [style.background]="c.color"></span></dd>
         </dl>
       }
-      <p class="mt-2 text-sm text-ink-muted">Point at the profile, or focus it and use the arrow keys.</p>
+      <p class="mt-2 text-sm text-ink-muted max-sm:hidden">Point at the profile, or focus it and use the arrow keys.</p>
     </div>
   `,
 })
