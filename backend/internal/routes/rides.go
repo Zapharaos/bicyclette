@@ -1,0 +1,136 @@
+package routes
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"math"
+	"net/http"
+	"time"
+
+	"github.com/Zapharaos/bicyclette/backend/internal/auth"
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+)
+
+// RideInput is a finished ride as the ride screen sends it.
+type RideInput struct {
+	RouteID        uuid.UUID `json:"routeId" validate:"required"`
+	StartedAt      time.Time `json:"startedAt" validate:"required"`
+	DurationS      float64   `json:"durationS" validate:"required"`
+	DistanceM      float64   `json:"distanceM" validate:"required"`
+	ElevationGainM float64   `json:"elevationGainM" validate:"required"`
+	AvgPowerW      float64   `json:"avgPowerW" validate:"required"`
+	MaxPowerW      float64   `json:"maxPowerW" validate:"required"`
+	AvgCadenceRpm  float64   `json:"avgCadenceRpm" validate:"required"`
+	AvgHrBpm       float64   `json:"avgHrBpm" validate:"required"`
+	MaxHrBpm       float64   `json:"maxHrBpm" validate:"required"`
+	// Completed is true when the rider reached the finish.
+	Completed bool `json:"completed" validate:"required"`
+}
+
+// Ride is a ride in the history.
+type Ride struct {
+	ID             uuid.UUID  `db:"id" json:"id" validate:"required"`
+	RouteID        *uuid.UUID `db:"route_id" json:"routeId,omitempty"`
+	RouteName      string     `db:"route_name" json:"routeName" validate:"required"`
+	StartedAt      time.Time  `db:"started_at" json:"startedAt" validate:"required"`
+	DurationS      float64    `db:"duration_s" json:"durationS" validate:"required"`
+	DistanceM      float64    `db:"distance_m" json:"distanceM" validate:"required"`
+	ElevationGainM float64    `db:"elevation_gain_m" json:"elevationGainM" validate:"required"`
+	AvgSpeedKmh    float64    `db:"avg_speed_kmh" json:"avgSpeedKmh" validate:"required"`
+	AvgPowerW      float64    `db:"avg_power_w" json:"avgPowerW" validate:"required"`
+	MaxPowerW      float64    `db:"max_power_w" json:"maxPowerW" validate:"required"`
+	AvgCadenceRpm  float64    `db:"avg_cadence_rpm" json:"avgCadenceRpm" validate:"required"`
+	AvgHrBpm       float64    `db:"avg_hr_bpm" json:"avgHrBpm" validate:"required"`
+	MaxHrBpm       float64    `db:"max_hr_bpm" json:"maxHrBpm" validate:"required"`
+	Completed      bool       `db:"completed" json:"completed" validate:"required"`
+}
+
+const rideColumns = `id, route_id, route_name, started_at, duration_s, distance_m, elevation_gain_m, avg_speed_kmh, avg_power_w, max_power_w, avg_cadence_rpm, avg_hr_bpm, max_hr_bpm, completed`
+
+// valid rejects what a ride screen cannot produce: negative, non-finite or absurd numbers.
+func (in RideInput) valid() bool {
+	for _, v := range []float64{in.DurationS, in.DistanceM, in.ElevationGainM, in.AvgPowerW, in.MaxPowerW, in.AvgCadenceRpm, in.AvgHrBpm, in.MaxHrBpm} {
+		if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) || v > 1e7 {
+			return false
+		}
+	}
+	return in.DurationS >= 1 && !in.StartedAt.IsZero()
+}
+
+// ListRides answers the rider's rides, newest first, optionally on one route.
+//
+//	@Id			ListRides
+//	@Summary	List my rides
+//	@Tags		Rides
+//	@Security	Bearer
+//	@Produce	json
+//	@Param		routeId	query	string	false	"Only rides on this route"
+//	@Success	200	{array}	Ride
+//	@Router		/api/v1/rides [get]
+func (s *Store) ListRides(w http.ResponseWriter, r *http.Request) {
+	userID, _ := auth.UserID(r.Context())
+	v := []Ride{}
+	var err error
+	if q := r.URL.Query().Get("routeId"); q != "" {
+		routeID, perr := uuid.Parse(q)
+		if perr != nil {
+			writeJSON(w, v)
+			return
+		}
+		err = s.db.SelectContext(r.Context(), &v, `SELECT `+rideColumns+` FROM rides WHERE user_id = $1 AND route_id = $2 ORDER BY started_at DESC`, userID, routeID)
+	} else {
+		err = s.db.SelectContext(r.Context(), &v, `SELECT `+rideColumns+` FROM rides WHERE user_id = $1 ORDER BY started_at DESC`, userID)
+	}
+	if err != nil {
+		zap.L().Error("routes.ListRides", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, v)
+}
+
+// SaveRide stores a finished ride on one of the rider's routes.
+//
+//	@Id			SaveRide
+//	@Summary	Save a finished ride
+//	@Tags		Rides
+//	@Security	Bearer
+//	@Accept		json
+//	@Produce	json
+//	@Param		ride	body	RideInput	true	"The ride"
+//	@Success	200	{object}	Ride
+//	@Failure	400	"Invalid ride"
+//	@Failure	404	"No such route"
+//	@Router		/api/v1/rides [post]
+func (s *Store) SaveRide(w http.ResponseWriter, r *http.Request) {
+	var in RideInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil || !in.valid() {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	userID, _ := auth.UserID(r.Context())
+	v, err := s.createRide(r.Context(), userID, in)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		w.WriteHeader(http.StatusNotFound)
+	case err != nil:
+		zap.L().Error("routes.SaveRide", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+	default:
+		writeJSON(w, v)
+	}
+}
+
+// createRide answers sql.ErrNoRows when the rider has no such route.
+func (s *Store) createRide(ctx context.Context, userID uuid.UUID, in RideInput) (Ride, error) {
+	var v Ride
+	err := s.db.GetContext(ctx, &v, `INSERT INTO rides (user_id, route_id, route_name, started_at, duration_s, distance_m, elevation_gain_m, avg_speed_kmh, avg_power_w, max_power_w, avg_cadence_rpm, avg_hr_bpm, max_hr_bpm, completed)
+		SELECT $1, id, name, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13 FROM routes WHERE id = $2 AND user_id = $1
+		RETURNING `+rideColumns,
+		userID, in.RouteID, in.StartedAt, in.DurationS, in.DistanceM, in.ElevationGainM, in.DistanceM/in.DurationS*3.6,
+		in.AvgPowerW, in.MaxPowerW, in.AvgCadenceRpm, in.AvgHrBpm, in.MaxHrBpm, in.Completed)
+	return v, err
+}

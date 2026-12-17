@@ -6,6 +6,7 @@ api/admin.service.ts
 api/api.ts
 api/auth.service.ts
 api/health.service.ts
+api/rides.service.ts
 api/routes.service.ts
 api/user.service.ts
 configuration.ts
@@ -34,6 +35,8 @@ model/auth-switches.ts
 model/handlers-me.ts
 model/models.ts
 model/routes-point.ts
+model/routes-ride-input.ts
+model/routes-ride.ts
 model/routes-route.ts
 model/routes-summary.ts
 model/users-identity.ts

@@ -4,6 +4,7 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
 
 import { AdminService } from '@core/api';
+import { ask } from '@core/ui/confirm';
 import { Permission, Role, SUPERADMIN, explain } from './admin-api';
 
 
@@ -83,8 +84,8 @@ export class AdminRoles {
     if (name.trim()) this.run(this.api.createRole({ name: name.trim(), permissions: [] }));
   }
 
-  protected remove(role: Role): void {
-    if (confirm(`Delete the role "${role.name}"? Riders who have it lose its rights.`)) {
+  protected async remove(role: Role): Promise<void> {
+    if (await ask(`Delete the role "${role.name}"? Riders who have it lose its rights.`, 'Delete', 'Cancel', true)) {
       this.run(this.api.removeRole(role.id));
     }
   }

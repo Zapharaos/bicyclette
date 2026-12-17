@@ -12,11 +12,13 @@ import {
   LucideTimer,
   LucideTrendingUp,
 } from '@lucide/angular';
+import { ask } from '@core/ui/confirm';
 
-import { RoutesService } from '@core/api';
+import { RidesService, RoutesService } from '@core/api';
+import { RideList } from '../rides/ride-list';
 import { ElevationChart } from './elevation-chart';
 import { RouteMap } from './route-map';
-import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent } from './route-data';
+import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent, saveRouteSpeed, storedRouteSpeed } from './route-data';
 
 @Component({
   selector: 'app-route-detail',
@@ -25,6 +27,7 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent } from
     RouterLink,
     ElevationChart,
     RouteMap,
+    RideList,
     LucideArrowLeft,
     LucideTimer,
     LucideMoveHorizontal,
@@ -46,6 +49,7 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent } from
       @if (route.value(); as r) {
         <div class="mt-2 flex flex-wrap items-end gap-4">
           <h1 class="page-title flex-1 break-words">{{ r.name }}</h1>
+          <a [routerLink]="['/ride', r.id]" class="btn-go">Ride this route</a>
           <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="busy()" (click)="remove(r.id, r.name)">Delete</button>
         </div>
 
@@ -124,6 +128,13 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent } from
             }
           </ul>
         </section>
+
+        <section class="mt-8" aria-labelledby="history-title">
+          <h2 id="history-title" class="font-display text-2xl font-semibold uppercase">Your rides here</h2>
+          @if (rides.value(); as list) {
+            <app-ride-list class="mt-3 block" [rides]="list" [showRoute]="false" />
+          }
+        </section>
       }
     </main>
   `,
@@ -135,6 +146,8 @@ export class RouteDetail {
   readonly id = input.required<string>();
 
   protected readonly route = rxResource({ params: () => this.id(), stream: ({ params }) => this.api.getRoute(params) });
+  private readonly ridesApi = inject(RidesService);
+  protected readonly rides = rxResource({ params: () => this.id(), stream: ({ params }) => this.ridesApi.listRides(params) });
   protected readonly cursor = signal<number | null>(null);
   protected readonly busy = signal(false);
   protected readonly km = km;
@@ -146,11 +159,12 @@ export class RouteDetail {
   });
   /** The rider's own speed for this route, if they changed it. */
   private readonly customSpeed = signal<{ id: string; kmh: number } | null>(null);
-  /** km/h: the rider's, else the one the file plans (or our estimate). */
+  /** km/h: the rider's or their latest ride's here, else the one the file plans (or our estimate). */
   protected readonly speed = computed(() => {
     const r = this.route.value();
     if (!r) return 0;
-    const stored = Number(localStorage.getItem(speedKey(r.id)));
+    const lastRide = this.rides.value()?.[0];
+    const stored = storedRouteSpeed(r.id) || (lastRide ? Math.round(lastRide.avgSpeedKmh * 10) / 10 : 0);
     const custom = this.customSpeed();
     return custom?.id === r.id ? custom.kmh : (stored > 0 ? stored : Math.round((r.distanceM / r.durationS) * 36) / 10);
   });
@@ -184,12 +198,12 @@ export class RouteDetail {
       field.value = String(this.speed());
       return;
     }
-    localStorage.setItem(speedKey(id), String(kmh));
+    saveRouteSpeed(id, kmh);
     this.customSpeed.set({ id, kmh });
   }
 
-  protected remove(id: string, name: string): void {
-    if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
+  protected async remove(id: string, name: string): Promise<void> {
+    if (!(await ask(`Delete "${name}"? This cannot be undone.`, 'Delete', 'Cancel', true))) return;
     this.busy.set(true);
     this.api.deleteRoute(id).subscribe({
       next: () => this.router.navigate(['/routes']),
@@ -197,5 +211,3 @@ export class RouteDetail {
     });
   }
 }
-
-const speedKey = (id: string) => `route-speed:${id}`;

@@ -75,3 +75,9 @@ export function difficulty(distanceM: number, gainM: number): 'Easy' | 'Moderate
   const score = distanceM / 1000 + gainM / 10;
   return score < 50 ? 'Easy' : score < 100 ? 'Moderate' : 'Hard';
 }
+
+const speedKey = (id: string) => `route-speed:${id}`;
+
+/** km/h the rider set for a route, or that their latest ride on it averaged; 0 if neither. */
+export const storedRouteSpeed = (id: string) => Number(localStorage.getItem(speedKey(id))) || 0;
+export const saveRouteSpeed = (id: string, kmh: number) => localStorage.setItem(speedKey(id), String(kmh));
