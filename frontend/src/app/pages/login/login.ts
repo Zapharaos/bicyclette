@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
+import { LucideArrowLeft } from '@lucide/angular';
 
 import { AuthService } from '@core/api';
 import { AuthConfigService } from '@core/auth/auth-config';
@@ -21,7 +22,7 @@ const ERRORS: Record<string, string> = {
 @Component({
   selector: 'app-login',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink, LucideArrowLeft],
   templateUrl: './login.html',
 })
 export class Login {
