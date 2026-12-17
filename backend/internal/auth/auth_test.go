@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -106,6 +107,17 @@ func (m *memStore) Unlink(_ context.Context, userID uuid.UUID, provider string) 
 	return nil
 }
 
+func (m *memStore) Identity(_ context.Context, userID uuid.UUID, provider string) (users.Identity, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range m.identities {
+		if id.UserID == userID && id.Provider == provider {
+			return id, true, nil
+		}
+	}
+	return users.Identity{}, false, nil
+}
+
 func (m *memStore) Identities(_ context.Context, userID uuid.UUID) ([]users.Identity, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -155,7 +167,8 @@ func (m *memStore) SetPassword(_ context.Context, id uuid.UUID, hash []byte) err
 func fakeStrava(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		if r.Form.Get("code") != "good-code" || r.Form.Get("client_secret") != "secret" {
+		refresh := r.Form.Get("grant_type") == "refresh_token" && r.Form.Get("refresh_token") == "strava-refresh"
+		if (r.Form.Get("code") != "good-code" && !refresh) || r.Form.Get("client_secret") != "secret" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -361,6 +374,28 @@ func TestStravaSignInCreatesUserAndHandsOffToken(t *testing.T) {
 	e.token(t, e.signIn(t, providerStrava, "good-code"))
 	if len(e.store.users) != 1 {
 		t.Fatalf("%d users, want 1", len(e.store.users))
+	}
+}
+
+func TestStravaTokenRefreshes(t *testing.T) {
+	e := newTestAuth(t, nil)
+	_, sess := e.token(t, e.signIn(t, providerStrava, "good-code"))
+	if tok, err := e.a.StravaToken(context.Background(), sess.userID); err != nil || tok != "strava-access" {
+		t.Fatalf("token = %q, %v", tok, err)
+	}
+	// Expired: refreshed at Strava, and the new expiry is stored.
+	ident := e.store.identities["strava/42"]
+	past := time.Now().Add(-time.Hour)
+	ident.TokenExpiresAt = &past
+	e.store.identities["strava/42"] = ident
+	if tok, err := e.a.StravaToken(context.Background(), sess.userID); err != nil || tok != "strava-access" {
+		t.Fatalf("refreshed token = %q, %v", tok, err)
+	}
+	if exp := e.store.identities["strava/42"].TokenExpiresAt; exp == nil || !exp.After(time.Now()) {
+		t.Fatalf("expiry not stored: %v", exp)
+	}
+	if _, err := e.a.StravaToken(context.Background(), uuid.New()); !errors.Is(err, ErrStravaNotLinked) {
+		t.Fatalf("unlinked rider: %v", err)
 	}
 }
 

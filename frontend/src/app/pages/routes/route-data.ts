@@ -67,6 +67,14 @@ export function hoursMinutes(seconds: number): string {
   return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 }
 
+/** "45 s", "12 min", "2 h 05", "1 d 3 h": a ride's steps and the pauses between them. */
+export function shortDuration(seconds: number): string {
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ${String(Math.round((seconds % 3600) / 60)).padStart(2, '0')}`;
+  return `${Math.floor(seconds / 86400)} d ${Math.round((seconds % 86400) / 3600)} h`;
+}
+
 /**
  * Our own rating, from distance and climbing: about one point per km and one per 10 m up.
  * shortcut: fixed thresholds for any rider; scale them by the rider's FTP once Settings has it.

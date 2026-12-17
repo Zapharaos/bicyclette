@@ -28,6 +28,9 @@ type RideInput struct {
 	MaxHrBpm       float64   `json:"maxHrBpm" validate:"required"`
 	// Completed is true when the rider reached the finish.
 	Completed bool `json:"completed" validate:"required"`
+	// Samples, one a second: [unix seconds, lat, lon, ele, distance m, power W, cadence rpm, hr bpm, part].
+	// Part is the step: it starts at 1 and grows at each pause the rider kept apart.
+	Samples Samples `json:"samples"`
 }
 
 // Ride is a ride in the history.
@@ -46,9 +49,14 @@ type Ride struct {
 	AvgHrBpm       float64    `db:"avg_hr_bpm" json:"avgHrBpm" validate:"required"`
 	MaxHrBpm       float64    `db:"max_hr_bpm" json:"maxHrBpm" validate:"required"`
 	Completed      bool       `db:"completed" json:"completed" validate:"required"`
+	// Parts the ride was ridden in; 0 for rides recorded before samples were kept (no export).
+	Parts int `db:"parts" json:"parts" validate:"required"`
 }
 
-const rideColumns = `id, route_id, route_name, started_at, duration_s, distance_m, elevation_gain_m, avg_speed_kmh, avg_power_w, max_power_w, avg_cadence_rpm, avg_hr_bpm, max_hr_bpm, completed`
+const rideColumns = `id, route_id, route_name, started_at, duration_s, distance_m, elevation_gain_m, avg_speed_kmh, avg_power_w, max_power_w, avg_cadence_rpm, avg_hr_bpm, max_hr_bpm, completed, parts`
+
+// maxRideBody fits a long day: 12 h of samples at about 70 bytes each.
+const maxRideBody = 8 << 20
 
 // valid rejects what a ride screen cannot produce: negative, non-finite or absurd numbers.
 func (in RideInput) valid() bool {
@@ -57,7 +65,7 @@ func (in RideInput) valid() bool {
 			return false
 		}
 	}
-	return in.DurationS >= 1 && !in.StartedAt.IsZero()
+	return in.Samples.valid() && in.DurationS >= 1 && !in.StartedAt.IsZero()
 }
 
 // ListRides answers the rider's rides, newest first, optionally on one route.
@@ -107,7 +115,7 @@ func (s *Store) ListRides(w http.ResponseWriter, r *http.Request) {
 //	@Router		/api/v1/rides [post]
 func (s *Store) SaveRide(w http.ResponseWriter, r *http.Request) {
 	var in RideInput
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil || !in.valid() {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRideBody)).Decode(&in); err != nil || !in.valid() {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -127,10 +135,10 @@ func (s *Store) SaveRide(w http.ResponseWriter, r *http.Request) {
 // createRide answers sql.ErrNoRows when the rider has no such route.
 func (s *Store) createRide(ctx context.Context, userID uuid.UUID, in RideInput) (Ride, error) {
 	var v Ride
-	err := s.db.GetContext(ctx, &v, `INSERT INTO rides (user_id, route_id, route_name, started_at, duration_s, distance_m, elevation_gain_m, avg_speed_kmh, avg_power_w, max_power_w, avg_cadence_rpm, avg_hr_bpm, max_hr_bpm, completed)
-		SELECT $1, id, name, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13 FROM routes WHERE id = $2 AND user_id = $1
+	err := s.db.GetContext(ctx, &v, `INSERT INTO rides (user_id, route_id, route_name, started_at, duration_s, distance_m, elevation_gain_m, avg_speed_kmh, avg_power_w, max_power_w, avg_cadence_rpm, avg_hr_bpm, max_hr_bpm, completed, samples, parts)
+		SELECT $1, id, name, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15 FROM routes WHERE id = $2 AND user_id = $1
 		RETURNING `+rideColumns,
 		userID, in.RouteID, in.StartedAt, in.DurationS, in.DistanceM, in.ElevationGainM, in.DistanceM/in.DurationS*3.6,
-		in.AvgPowerW, in.MaxPowerW, in.AvgCadenceRpm, in.AvgHrBpm, in.MaxHrBpm, in.Completed)
+		in.AvgPowerW, in.MaxPowerW, in.AvgCadenceRpm, in.AvgHrBpm, in.MaxHrBpm, in.Completed, in.Samples, in.Samples.parts())
 	return v, err
 }

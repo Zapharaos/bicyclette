@@ -1,4 +1,4 @@
-import { HR_ZONES, POWER_ZONES, step, trainerGrade, zoneOf } from './ride-physics';
+import { HR_ZONES, mergeSteps, POWER_ZONES, step, stepSamples, stepsOf, trainerGrade, zoneOf } from './ride-physics';
 import { parseBikeData, parseHeartRate } from './trainer';
 
 const settle = (power: number, grade: number) => {
@@ -8,6 +8,17 @@ const settle = (power: number, grade: number) => {
 };
 
 describe('ride physics', () => {
+  it('lists the steps with their pauses, and merges two of them', () => {
+    const at = (t: number, d: number, n: number) => [t, 0, 0, 0, d, 0, 0, 0, n];
+    const samples = [at(100, 0, 1), at(101, 10, 1), at(400, 20, 2), at(401, 30, 2), at(402, 40, 2), at(1000, 50, 3)];
+    expect(stepsOf(samples).map((s) => [s.n, s.distanceM, s.movingS, s.pauseBeforeS])).toEqual([[1, 10, 2, 0], [2, 20, 3, 299], [3, 0, 1, 598]]);
+    expect(stepSamples(samples, 3)).toEqual([at(1000, 50, 1)]);
+    mergeSteps(samples, 1);
+    expect(stepsOf(samples).map((s) => s.n)).toEqual([1, 2]);
+    expect(stepsOf([])).toEqual([]);
+  });
+
+
   it('rides 200 W at a believable speed on the flat and up a climb', () => {
     expect(settle(200, 0)).toBeGreaterThan(30);
     expect(settle(200, 0)).toBeLessThan(37);

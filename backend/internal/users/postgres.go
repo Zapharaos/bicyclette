@@ -106,6 +106,16 @@ func (p *Postgres) Unlink(ctx context.Context, userID uuid.UUID, provider string
 	return err
 }
 
+func (p *Postgres) Identity(ctx context.Context, userID uuid.UUID, provider string) (Identity, bool, error) {
+	var id Identity
+	err := p.db.GetContext(ctx, &id, `SELECT user_id, provider, subject, access_token, refresh_token, token_expires_at, scope, created_at
+		FROM auth_identities WHERE user_id = $1 AND provider = $2`, userID, provider)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Identity{}, false, nil
+	}
+	return id, err == nil, err
+}
+
 func (p *Postgres) Identities(ctx context.Context, userID uuid.UUID) ([]Identity, error) {
 	ids := []Identity{}
 	err := p.db.SelectContext(ctx, &ids, `SELECT user_id, provider, subject, created_at

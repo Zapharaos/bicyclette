@@ -1,23 +1,27 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
-import { LucideBluetooth, LucideChevronDown, LucideChevronUp, LucideHeartPulse, LucidePause, LucidePlay } from '@lucide/angular';
+import { LucideBluetooth, LucideChevronDown, LucideChevronUp, LucideHeartPulse, LucideLayers, LucideMerge, LucidePause, LucidePlay } from '@lucide/angular';
 import { ask } from '@core/ui/confirm';
 
 import { RidesService, RoutesService } from '@core/api';
 import { ElevationChart } from '../routes/elevation-chart';
-import { BANDS, bandOf, gradeAt, indexAt, km, percent, Point, saveRouteSpeed } from '../routes/route-data';
-import { GEARS, HR_ZONES, loadProfile, loadRideInProgress, saveRideInProgress, NEUTRAL_GEAR, POWER_ZONES, step, trainerGrade, zoneOf } from './ride-physics';
+import { BANDS, bandOf, gradeAt, indexAt, km, percent, Point, saveRouteSpeed, shortDuration } from '../routes/route-data';
+import { GEARS, HR_ZONES, loadProfile, loadRideInProgress, loadSamples, mergeSteps, saveRideInProgress, saveSamples, NEUTRAL_GEAR, POWER_ZONES, Sample, Step, step, stepSamples, stepsOf, trainerGrade, zoneOf } from './ride-physics';
 import { RoadView, positionAt } from './road-view';
+import { RideExport, StepExport } from '../rides/ride-export';
+import { DatePipe } from '@angular/common';
 import { bluetoothAvailable, connectHeartRate, connectTrainer, Trainer } from './trainer';
 
 /** Live numbers refresh this often; physics uses the real time between ticks. */
 const TICK_MS = 250;
+/** Samples go to storage this often, not every tick: a long ride's list is large. */
+const SAVE_SAMPLES_MS = 10_000;
 
 @Component({
   selector: 'app-ride-session',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, RoadView, ElevationChart, LucideBluetooth, LucideHeartPulse, LucidePlay, LucidePause, LucideChevronUp, LucideChevronDown],
+  imports: [DatePipe, RouterLink, RoadView, ElevationChart, LucideBluetooth, LucideHeartPulse, LucidePlay, LucidePause, LucideLayers, LucideMerge, RideExport, LucideChevronUp, LucideChevronDown],
   host: { '(window:keydown)': 'onKey($event)' },
   template: `
     @if (route.error()) {
@@ -31,6 +35,11 @@ const TICK_MS = 250;
             <h1 class="truncate font-display text-2xl font-semibold uppercase leading-tight">{{ r.name }}</h1>
             <p class="text-sm text-ink-muted tabular-nums">{{ h.done }} of {{ h.total }} km · {{ h.left }} km to go · ↗ {{ h.climbed }} m</p>
           </div>
+          @if (part() > 1) {
+            <span class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-go/60 px-3.5 text-sm font-medium text-go" title="Each pause starts a new step. See the steps below the ride.">
+              <svg lucideLayers class="size-4" aria-hidden="true"></svg>Step {{ part() }}
+            </span>
+          }
           @if (bluetooth) {
             <button type="button" class="device" [class.on]="trainerName()" [disabled]="!!trainerName()" [attr.aria-label]="trainerName() ? 'Trainer: ' + trainerName() : 'Connect trainer'" [title]="trainerName() ?? 'Connect trainer'" (click)="pairTrainer()">
               <svg lucideBluetooth class="size-5" aria-hidden="true"></svg><span class="hidden sm:inline">Trainer</span>
@@ -39,9 +48,9 @@ const TICK_MS = 250;
               <svg lucideHeartPulse class="size-5" aria-hidden="true"></svg><span class="hidden sm:inline">HR</span>
             </button>
           }
-          <button type="button" class="btn-quiet disabled:opacity-50" [disabled]="saving() || elapsed() < 1" (click)="end(r.id)">{{ saving() ? 'Saving…' : 'End' }}</button>
+          <button type="button" class="btn-quiet disabled:opacity-50" [disabled]="saving() || elapsed() < 1" (click)="end(r.id)">{{ saving() ? 'Saving…' : 'End & export' }}</button>
           @if (!finished()) {
-            <button type="button" class="btn-go min-w-32 justify-center gap-2" (click)="running.set(!running())">
+            <button type="button" class="btn-go min-w-32 justify-center gap-2" (click)="toggleRun()">
               @if (running()) { <svg lucidePause class="size-5" aria-hidden="true"></svg> Pause } @else { <svg lucidePlay class="size-5" aria-hidden="true"></svg> {{ elapsed() ? 'Resume' : 'Start' }} }
             </button>
           }
@@ -60,6 +69,9 @@ const TICK_MS = 250;
             <app-road-view class="absolute inset-0" [points]="r.points" [distance]="smoothDistance()" [cadence]="legCadence()" [speed]="speed()" [place]="place()" [full]="profile.fullRoad" />
             @if (!running() && !finished()) {
               <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">{{ elapsed() ? 'Paused' : trainerName() ? 'Pedal to start' : 'Press Start' }}</p>
+              @if (elapsed()) {
+                <p class="pointer-events-none absolute inset-x-0 top-1/3 mt-12 text-center text-ink-muted">Resuming starts step {{ part() + 1 }}. You can merge it back below.</p>
+              }
             }
             @if (finished()) {
               <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-go">Finish! Press End to save</p>
@@ -148,6 +160,34 @@ const TICK_MS = 250;
           </label>
         }
 
+        @if (steps().length) {
+          <section class="rounded-2xl border border-line bg-surface" aria-labelledby="steps-title">
+            <h2 id="steps-title" class="border-b border-line px-4 py-2.5 text-sm font-medium text-ink-muted">Steps · every pause starts one; merge the ones that belong together</h2>
+            <ol>
+              @for (s of steps(); track s.n) {
+                @if (s.pauseBeforeS) {
+                  <li class="flex items-center gap-3 border-t border-dashed border-line bg-ground/40 px-4 py-1 text-sm text-ink-muted">
+                    <span class="mr-auto">Pause · {{ duration(s.pauseBeforeS) }}</span>
+                    <button type="button" class="merge" [attr.aria-label]="'Merge steps ' + (s.n - 1) + ' and ' + s.n" title="Merge the steps around this pause" (click)="merge(s.n - 1)">
+                      <svg lucideMerge class="size-4" aria-hidden="true"></svg>Merge
+                    </button>
+                  </li>
+                }
+                <li class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-2 tabular-nums first:border-t-0">
+                  <span class="w-16 font-display text-lg font-semibold uppercase">Step {{ s.n }}</span>
+                  <span class="text-sm text-ink-muted">{{ s.start * 1000 | date: 'EEE d MMM, HH:mm' }}–{{ s.end * 1000 | date: 'HH:mm' }}</span>
+                  <span class="mr-auto text-sm"><span class="font-semibold">{{ km(s.distanceM) }}</span> km · {{ duration(s.movingS) }}</span>
+                  @if (running() && s.n === part()) {
+                    <span class="inline-flex min-h-11 items-center text-sm font-medium text-go">Riding now</span>
+                  } @else {
+                    <app-ride-export [step]="stepExport(r.name, s)" />
+                  }
+                </li>
+              }
+            </ol>
+          </section>
+        }
+
         <div class="rounded-2xl border border-line bg-surface p-2">
           <app-elevation-chart [points]="r.points" [speed]="avgSpeed()" [cursor]="index()" />
         </div>
@@ -163,6 +203,11 @@ const TICK_MS = 250;
     }
     .device:hover:not(:disabled) { border-color: var(--color-ink); color: var(--color-ink); }
     .device.on { border-color: var(--color-go); color: var(--color-go); }
+    .merge {
+      display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.75rem; padding: 0 0.75rem;
+      border-radius: 9999px; color: var(--color-ink-muted); transition: background 0.15s, color 0.15s;
+    }
+    .merge:hover { background: var(--color-raised); color: var(--color-go); }
     .shift {
       display: grid; place-items: center; width: 4.5rem; border-radius: 1rem; background: var(--color-raised);
       transition: background 0.15s, transform 0.08s;
@@ -211,6 +256,18 @@ export class RideSession {
   private startedAt?: Date;
   private sums = { power: 0, cadence: 0, hr: 0, hrTime: 0, maxPower: 0, maxHr: 0 };
   private lastEle?: number;
+  /** The ride second by second, for the TCX export; see Sample. */
+  private samples: Sample[] = [];
+  private samplesSavedAt = 0;
+  /** The step being ridden: every Resume after a pause starts the next one. */
+  protected readonly part = signal(1);
+  /** Bumped when the samples change, so the steps list follows. */
+  private readonly samplesVersion = signal(0);
+  protected readonly steps = computed(() => {
+    this.samplesVersion();
+    return stepsOf(this.samples);
+  });
+  protected readonly km = km;
   private lastTick = performance.now();
   private restored = false;
   /** Distance moved on between physics ticks every frame, so the road glides instead of stepping. */
@@ -276,6 +333,7 @@ export class RideSession {
       clearInterval(timer);
       cancelAnimationFrame(frame);
       this.persist();
+      this.persistSamples();
       this.trainer?.disconnect();
       this.hrDisconnect?.();
     });
@@ -310,6 +368,7 @@ export class RideSession {
     const ele = positionAt(r.points, d).ele;
     if (this.lastEle !== undefined && ele > this.lastEle) this.climbed.update((c) => c + ele - this.lastEle!);
     this.lastEle = ele;
+    this.record(r.points, d);
 
     // Tell the trainer only real changes, so its queue stays short.
     const tg = Math.round(trainerGrade(this.grade(), this.gear()) * 10) / 10;
@@ -347,6 +406,24 @@ export class RideSession {
     }
   }
 
+  /** Keeps one sample a second, tagged with the part being ridden. */
+  private record(points: Point[], d: number): void {
+    const t = Math.floor(Date.now() / 1000);
+    if (this.samples.at(-1)?.[0] === t) return;
+    const p = positionAt(points, d);
+    const part = this.part();
+    const round = (v: number, n: number) => Math.round(v * 10 ** n) / 10 ** n;
+    this.samples.push([t, round(p.lat, 6), round(p.lon, 6), round(p.ele, 1), round(d, 1), Math.round(this.power()), Math.round(this.cadence()), Math.round(this.heartRate()), part]);
+    this.samplesVersion.update((v) => v + 1);
+    if (Date.now() - this.samplesSavedAt > SAVE_SAMPLES_MS) this.persistSamples();
+  }
+
+  private persistSamples(): void {
+    if (this.saving()) return;
+    this.samplesSavedAt = Date.now();
+    saveSamples(this.samples);
+  }
+
   /** Picks the ride up where it was left, paused, if it was on this route. */
   private restore(routeId: string): void {
     this.restored = true;
@@ -359,9 +436,40 @@ export class RideSession {
     this.finished.set(saved.finished);
     this.startedAt = new Date(saved.startedAt);
     this.sums = saved.sums;
+    this.samples = loadSamples();
+    this.part.set(this.samples.at(-1)?.[8] ?? 1);
+    this.samplesVersion.update((v) => v + 1);
   }
 
-  private persist(): void {
+  /** Resuming after a pause starts a new step. */
+  protected toggleRun(): void {
+    if (!this.running() && this.samples.at(-1)?.[8] === this.part()) this.part.update((p) => p + 1);
+    this.running.set(!this.running());
+  }
+
+  /** Joins step n+1 into step n, the pause between them becoming part of the ride. */
+  protected merge(n: number): void {
+    mergeSteps(this.samples, n);
+    if (this.part() > n) this.part.update((p) => p - 1);
+    this.samplesVersion.update((v) => v + 1);
+    this.persistSamples();
+  }
+
+  /** A step as the export sheet takes it, kept while the step is unchanged so an open sheet keeps its state. */
+  protected stepExport(name: string, s: Step): StepExport {
+    const key = `${s.start}:${s.end}`;
+    let e = this.exports.get(s.n);
+    if (!e || e.key !== key) {
+      e = { key, value: { name: `${name} (step ${s.n})`, label: `Step ${s.n}`, samples: stepSamples(this.samples, s.n), distanceM: s.distanceM } };
+      this.exports.set(s.n, e);
+    }
+    return e.value;
+  }
+  private readonly exports = new Map<number, { key: string; value: StepExport }>();
+
+  protected readonly duration = shortDuration;
+
+  protected persist(): void {
     const r = this.route.value();
     if (!r || !this.startedAt || this.saving()) return;
     saveRideInProgress({
@@ -432,7 +540,7 @@ export class RideSession {
   }
 
   protected async end(routeId: string): Promise<void> {
-    if (!this.finished() && !(await ask('End this ride and save it to your history?', 'End and save', 'Keep riding'))) return;
+    if (!this.finished() && !(await ask('End this ride and save it? You can then send it to Strava or download it.', 'End and save', 'Keep riding'))) return;
     this.running.set(false);
     this.saving.set(true);
     const t = this.elapsed();
@@ -450,13 +558,14 @@ export class RideSession {
         avgHrBpm: s.hrTime ? s.hr / s.hrTime : 0,
         maxHrBpm: s.maxHr,
         completed: this.finished(),
+        samples: this.samples,
       })
       .subscribe({
         next: (ride) => {
           // The route's planned speed follows the latest ride.
           saveRouteSpeed(routeId, Math.round(ride.avgSpeedKmh * 10) / 10);
           saveRideInProgress(null);
-          this.router.navigate(['/rides']);
+          this.router.navigate(['/rides'], { queryParams: { export: ride.id } });
         },
         error: () => {
           this.saving.set(false);
