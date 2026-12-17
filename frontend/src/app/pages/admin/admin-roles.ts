@@ -12,7 +12,7 @@ import { Permission, Role, SUPERADMIN, explain } from './admin-api';
   selector: 'app-admin-roles',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="mt-8" aria-labelledby="roles-title">
+    <section class="mt-6 sm:mt-8" aria-labelledby="roles-title">
       <h2 id="roles-title" class="section-title">Roles</h2>
       <p class="mt-1 text-ink-muted">Superadmin can do everything and cannot be changed.</p>
       @if (error()) {
@@ -20,7 +20,7 @@ import { Permission, Role, SUPERADMIN, explain } from './admin-api';
       }
 
       @for (role of roles.value() ?? []; track role.id) {
-        <article class="mt-4 rounded-2xl border border-line bg-surface p-5" [attr.aria-label]="'Role ' + role.name">
+        <article class="mt-4 rounded-2xl border border-line bg-surface p-4 sm:p-5" [attr.aria-label]="'Role ' + role.name">
           <div class="flex items-center gap-4">
             <h3 class="flex-1 text-lg font-semibold">{{ role.name }}</h3>
             @if (canEdit() && role.name !== superadmin) {

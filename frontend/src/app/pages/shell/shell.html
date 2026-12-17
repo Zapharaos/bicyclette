@@ -1,9 +1,10 @@
-<div class="min-h-dvh pb-16 md:pb-0 md:pl-24">
+<!-- in-data-focus: a ride on a phone on its side takes the whole screen; see RideSession. -->
+<div class="min-h-dvh pb-16 md:pb-0 md:pl-24 short:in-data-focus:p-0">
   <nav
     aria-label="Main"
-    class="fixed inset-x-0 bottom-0 z-10 flex h-16 border-t border-line bg-surface md:inset-y-0 md:right-auto md:h-auto md:w-24 md:flex-col md:border-t-0 md:border-r"
+    class="fixed inset-x-0 bottom-0 z-10 flex h-16 short:in-data-focus:hidden border-t border-line bg-surface md:inset-y-0 md:right-auto md:h-auto md:w-24 md:flex-col md:overflow-y-auto md:border-t-0 md:border-r"
   >
-    <a routerLink="/ride" class="hidden h-20 items-center justify-center text-go md:flex" aria-label="Bicyclette, go to Ride">
+    <a routerLink="/ride" class="hidden h-20 shrink-0 items-center justify-center text-go md:flex short:hidden!" aria-label="Bicyclette, go to Ride">
       <!-- Brand mark: a road bike. -->
       <svg viewBox="0 0 40 26" class="w-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="15" r="7" /><circle cx="30" cy="15" r="7" /><polyline points="10,15 18,15 15,7 10,15" /><polyline points="18,15 27,9" /><polyline points="15,7 26,7 30,15" /><path d="M13 5.5h4.5M26 7l1.5-2.5h3" />
       </svg>
@@ -34,8 +35,9 @@
           Settings
         </a>
       </li>
+      <!-- Phones reach Admin from Settings: the bottom bar keeps room for the everyday sections. -->
       @if (isAdmin()) {
-        <li class="flex-1 md:flex-none">
+        <li class="flex-1 max-md:hidden md:flex-none">
           <a routerLink="/admin" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
             <svg lucideShieldCheck class="size-6" aria-hidden="true"></svg>
             Admin

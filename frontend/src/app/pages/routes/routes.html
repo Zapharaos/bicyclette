@@ -25,18 +25,18 @@
   }
 
   @if (routes.value()?.length) {
-    <div class="mt-8 flex flex-wrap items-center gap-3" role="search">
+    <div class="mt-6 flex flex-wrap items-center gap-2 sm:mt-8 sm:gap-3" role="search">
       <input
         type="search"
         placeholder="Search routes"
         aria-label="Search routes by name"
-        class="min-h-11 min-w-0 flex-1 rounded-full border border-line bg-raised px-4 hover:border-ink"
+        class="min-h-11 min-w-0 flex-1 basis-full rounded-full border border-line bg-raised px-4 hover:border-ink sm:basis-0"
         [value]="query()"
         (input)="query.set($any($event.target).value)"
       />
       <div class="flex gap-1" role="group" aria-label="Difficulty">
         @for (l of levels; track l) {
-          <button type="button" class="min-h-11 rounded-full border border-line px-4 hover:border-ink" [class.bg-go]="level() === l" [class.text-go-ink]="level() === l" [attr.aria-pressed]="level() === l" (click)="level.set(level() === l ? '' : l)">{{ l }}</button>
+          <button type="button" class="min-h-11 rounded-full border border-line px-3 hover:border-ink sm:px-4" [class.bg-go]="level() === l" [class.text-go-ink]="level() === l" [attr.aria-pressed]="level() === l" (click)="level.set(level() === l ? '' : l)">{{ l }}</button>
         }
       </div>
       <select aria-label="Sort routes" class="min-h-11 rounded-full border border-line bg-raised px-4 hover:border-ink" [value]="sort()" (change)="sort.set($any($event.target).value)">
@@ -60,15 +60,15 @@
           <li>
             <a
               [routerLink]="['/routes', r.id]"
-              class="flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-ink hover:bg-raised"
+              class="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3 transition-colors hover:border-ink hover:bg-raised sm:gap-4 sm:p-4"
             >
               <app-route-outline
-                class="size-24 shrink-0 rounded-xl bg-ground"
+                class="size-16 shrink-0 rounded-xl bg-ground sm:size-24"
                 [preview]="r.preview"
               />
               <div class="min-w-0">
                 <h2 class="truncate text-lg font-semibold">{{ r.name }}</h2>
-                <p class="mt-2 flex flex-wrap gap-x-5 font-display text-xl tabular-nums">
+                <p class="mt-1 flex flex-wrap gap-x-3 font-display text-lg tabular-nums sm:mt-2 sm:gap-x-5 sm:text-xl">
                   <span
                     >{{ hoursMinutes(r.durationS) }}
                     <span class="text-base text-ink-muted">h</span></span
@@ -80,7 +80,7 @@
                     >{{ metres(r.elevationGainM) }}
                     <span class="text-base text-ink-muted">m up</span></span
                   >
-                  <span
+                  <span class="max-sm:hidden"
                     >{{ percent(r.maxGrade) }}
                     <span class="text-base text-ink-muted">% max</span></span
                   >

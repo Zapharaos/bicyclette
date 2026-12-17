@@ -53,13 +53,13 @@ function toForm(s: AuthSSOSettings): Form {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule],
   template: `
-    <section class="mt-8" aria-labelledby="sso-title">
+    <section class="mt-6 sm:mt-8" aria-labelledby="sso-title">
       <h2 id="sso-title" class="section-title">Single sign-on</h2>
       <p class="mt-1 text-ink-muted">Any OpenID Connect provider: Authelia, Authentik, Keycloak, Zitadel, tinyauth, Google…</p>
       @if (settings.error()) {
         <p class="mt-4 text-ink-muted">The settings could not be loaded. <button type="button" class="underline" (click)="settings.reload()">Retry</button></p>
       } @else if (form(); as f) {
-        <form class="mt-4 flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5" (ngSubmit)="save(f)">
+        <form class="mt-4 flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 sm:p-5" (ngSubmit)="save(f)">
           <label class="flex items-center gap-3">
             <input type="checkbox" role="switch" class="switch" name="enabled" [(ngModel)]="f.enabled" />
             <span class="font-semibold">Offer single sign-on on the login page</span>

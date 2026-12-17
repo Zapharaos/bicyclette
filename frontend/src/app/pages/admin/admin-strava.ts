@@ -12,7 +12,7 @@ import { explain } from './admin-api';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule],
   template: `
-    <section class="mt-8" aria-labelledby="strava-title">
+    <section class="mt-6 sm:mt-8" aria-labelledby="strava-title">
       <h2 id="strava-title" class="section-title">Strava</h2>
       <p class="mt-1 text-ink-muted">
         Your Strava API application, from
@@ -22,7 +22,7 @@ import { explain } from './admin-api';
       @if (app.error()) {
         <p class="mt-4 text-ink-muted">The settings could not be loaded. <button type="button" class="underline" (click)="app.reload()">Retry</button></p>
       } @else if (app.value(); as a) {
-        <form class="mt-4 flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5" (ngSubmit)="save()">
+        <form class="mt-4 flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 sm:p-5" (ngSubmit)="save()">
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="flex flex-col gap-1">
               <span class="text-sm">Client ID</span>

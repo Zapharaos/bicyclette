@@ -2,38 +2,40 @@
   <h1 class="page-title">Ride</h1>
 
   @if (unfinished(); as u) {
-    <section class="mt-6 flex flex-wrap items-center gap-4 rounded-3xl border border-go/60 bg-linear-to-br from-go/15 to-surface p-6" aria-labelledby="hero-title">
-      <div class="min-w-0 flex-1">
+    <section class="mt-6 flex flex-wrap items-center gap-3 rounded-3xl border border-go/60 bg-linear-to-br from-go/15 to-surface p-4 sm:gap-4 sm:p-6" aria-labelledby="hero-title">
+      <div class="min-w-0 flex-1 basis-56">
         <p class="text-sm font-semibold tracking-wide text-go uppercase">Paused</p>
-        <h2 id="hero-title" class="truncate font-display text-4xl font-semibold uppercase">{{ u.routeName }}</h2>
+        <h2 id="hero-title" class="truncate font-display text-2xl font-semibold uppercase sm:text-4xl">{{ u.routeName }}</h2>
         <p class="text-ink-muted tabular-nums">{{ km(u.distance) }} km done · {{ hoursMinutes(u.elapsed) }} h ridden</p>
       </div>
-      <a [routerLink]="['/ride', u.routeId]" class="btn-go min-h-14 px-8 text-lg">Resume</a>
-      <button type="button" class="btn-quiet" (click)="discard()">Discard</button>
+      <div class="flex basis-full gap-2 sm:basis-auto sm:flex-row-reverse">
+        <a [routerLink]="['/ride', u.routeId]" class="btn-go flex-1 justify-center sm:min-h-14 sm:flex-none sm:px-8 sm:text-lg">Resume</a>
+        <button type="button" class="btn-quiet flex-1 justify-center sm:flex-none" (click)="discard()">Discard</button>
+      </div>
     </section>
   } @else if (next(); as n) {
     <a
       [routerLink]="['/ride', n.route.id]"
-      class="group mt-6 flex flex-wrap items-center gap-5 rounded-3xl border border-line bg-linear-to-br from-raised to-surface p-6 transition-colors hover:border-go"
+      class="group mt-6 flex flex-wrap items-center gap-4 rounded-3xl border border-line bg-linear-to-br from-raised to-surface p-4 sm:gap-5 sm:p-6 transition-colors hover:border-go"
     >
-      <app-route-outline class="size-28 shrink-0 rounded-2xl bg-ground" [preview]="n.route.preview" />
-      <div class="min-w-0 flex-1">
+      <app-route-outline class="size-20 shrink-0 rounded-2xl bg-ground sm:size-28" [preview]="n.route.preview" />
+      <div class="min-w-0 flex-1 basis-56">
         <p class="text-sm font-semibold tracking-wide text-go uppercase">{{ n.count ? 'Ride again' : 'Up next' }}</p>
-        <h2 class="truncate font-display text-4xl font-semibold uppercase">{{ n.route.name }}</h2>
+        <h2 class="truncate font-display text-2xl font-semibold uppercase sm:text-4xl">{{ n.route.name }}</h2>
         <p class="text-ink-muted tabular-nums">
           {{ km(n.route.distanceM) }} km · ↗ {{ metres(n.route.elevationGainM) }} m
           @if (n.count) { · best {{ n.best.toFixed(1) }} km/h }
         </p>
       </div>
-      <span class="btn-go min-h-14 px-8 text-lg group-hover:bg-ink">Ride</span>
+      <span class="btn-go sm:min-h-14 sm:px-8 sm:text-lg group-hover:bg-ink">Ride</span>
     </a>
   }
 
   @if (rides.value()?.length) {
     @let st = stats();
-    <section class="mt-10" aria-labelledby="period-title">
+    <section class="mt-8 sm:mt-10" aria-labelledby="period-title">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="period-title" class="font-display text-2xl font-semibold uppercase">This {{ period() }}</h2>
+        <h2 id="period-title" class="section-title">This {{ period() }}</h2>
         <div class="flex rounded-full border border-line p-1" role="group" aria-label="Period">
           @for (p of periods; track p.id) {
             <button type="button" class="min-h-9 rounded-full px-4 text-sm font-medium transition-colors" [class.bg-go]="period() === p.id" [class.text-go-ink]="period() === p.id" [class.text-ink-muted]="period() !== p.id" [attr.aria-pressed]="period() === p.id" (click)="period.set(p.id)">{{ p.label }}</button>
@@ -43,9 +45,9 @@
       <div class="mt-3 grid gap-3 md:grid-cols-[1fr_16rem]">
         <dl class="grid grid-cols-2 gap-3">
           @for (t of st.totals; track t.label) {
-            <div class="rounded-2xl border border-line bg-surface px-4 py-3">
+            <div class="rounded-2xl border border-line bg-surface px-3 py-2.5 sm:px-4 sm:py-3">
               <dt class="text-sm text-ink-muted">{{ t.label }}</dt>
-              <dd class="font-display text-3xl font-semibold tabular-nums">{{ t.value }}<span class="ml-1 text-base text-ink-muted">{{ t.unit }}</span></dd>
+              <dd class="font-display text-2xl font-semibold tabular-nums sm:text-3xl">{{ t.value }}<span class="ml-1 text-base text-ink-muted">{{ t.unit }}</span></dd>
             </div>
           }
         </dl>
@@ -71,8 +73,8 @@
   }
   @if (routes.value(); as all) {
     @if (all.length) {
-      <div class="mt-10 flex flex-wrap items-center justify-between gap-3">
-        <h2 class="font-display text-2xl font-semibold uppercase">Your routes</h2>
+      <div class="mt-8 flex flex-wrap items-center justify-between gap-3 sm:mt-10">
+        <h2 class="section-title">Your routes</h2>
         <a routerLink="/rides" class="text-ink-muted underline-offset-4 hover:text-go hover:underline">All activities →</a>
       </div>
       <div class="mt-3 flex flex-wrap items-center gap-3" role="search">
@@ -89,11 +91,11 @@
       <ul class="mt-3 grid gap-3 md:grid-cols-2">
         @for (x of shown(); track x.route.id) {
           <li>
-            <a [routerLink]="['/ride', x.route.id]" class="flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-go hover:bg-raised">
-              <app-route-outline class="size-20 shrink-0 rounded-xl bg-ground" [preview]="x.route.preview" />
+            <a [routerLink]="['/ride', x.route.id]" class="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3 transition-colors hover:border-go hover:bg-raised sm:gap-4 sm:p-4">
+              <app-route-outline class="size-16 shrink-0 rounded-xl bg-ground sm:size-20" [preview]="x.route.preview" />
               <div class="min-w-0 flex-1">
                 <h3 class="truncate text-lg font-semibold">{{ x.route.name }}</h3>
-                <p class="font-display text-xl tabular-nums">{{ km(x.route.distanceM) }} <span class="text-base text-ink-muted">km</span> · ↗ {{ metres(x.route.elevationGainM) }} <span class="text-base text-ink-muted">m</span></p>
+                <p class="font-display text-lg tabular-nums sm:text-xl">{{ km(x.route.distanceM) }} <span class="text-base text-ink-muted">km</span> · ↗ {{ metres(x.route.elevationGainM) }} <span class="text-base text-ink-muted">m</span></p>
                 <p class="text-sm text-ink-muted">
                   @if (x.count) { Ridden {{ x.count }}× · best {{ x.best.toFixed(1) }} km/h · last {{ x.last | date: 'd MMM' }} } @else { <span class="text-go">Not ridden yet</span> }
                 </p>

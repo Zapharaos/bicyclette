@@ -2,7 +2,7 @@
   <h1 class="page-title">Settings</h1>
   <p class="page-lede">Your account, and the numbers your rides are worked out from.</p>
 
-  <div class="tabs mt-8 w-fit" role="group" aria-label="Settings section">
+  <div class="tabs mt-6 w-fit sm:mt-8" role="group" aria-label="Settings section">
     @for (t of tabs; track t.id) {
       <button type="button" class="tab" [attr.aria-pressed]="tab() === t.id" (click)="tab.set(t.id)">
         @switch (t.id) {
@@ -17,15 +17,15 @@
 
   @switch (tab()) {
     @case ('account') {
-      <section class="mt-8 flex flex-wrap items-center gap-5 rounded-2xl border border-line bg-surface p-6" aria-labelledby="account-title">
+      <section class="mt-6 flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 sm:mt-8 sm:gap-5 sm:p-6" aria-labelledby="account-title">
         @if (user.value(); as rider) {
           @if (rider.avatarUrl.startsWith('https://')) {
-            <img [src]="rider.avatarUrl" alt="" class="size-20 rounded-full bg-raised object-cover" />
+            <img [src]="rider.avatarUrl" alt="" class="size-14 rounded-full bg-raised object-cover sm:size-20" />
           } @else {
-            <span class="grid size-20 place-items-center rounded-full bg-raised font-display text-4xl font-semibold text-go" aria-hidden="true">{{ rider.displayName.charAt(0) }}</span>
+            <span class="grid size-14 place-items-center rounded-full bg-raised font-display text-3xl font-semibold text-go sm:size-20 sm:text-4xl" aria-hidden="true">{{ rider.displayName.charAt(0) }}</span>
           }
           <div class="min-w-0 flex-1">
-            <h2 id="account-title" class="truncate font-display text-3xl font-semibold uppercase">{{ rider.displayName }}</h2>
+            <h2 id="account-title" class="truncate font-display text-2xl font-semibold uppercase sm:text-3xl">{{ rider.displayName }}</h2>
             @if (rider.email) {
               <p class="truncate text-ink-muted">{{ rider.email }}</p>
             }
@@ -34,14 +34,14 @@
           <h2 id="account-title" class="flex-1 text-ink-muted">Your account could not be loaded.</h2>
           <button type="button" class="btn-quiet" (click)="user.reload()">Retry</button>
         } @else {
-          <span class="size-20 animate-pulse rounded-full bg-raised" aria-hidden="true"></span>
+          <span class="size-14 animate-pulse rounded-full bg-raised sm:size-20" aria-hidden="true"></span>
           <h2 id="account-title" class="flex-1 text-ink-muted">Loading your account…</h2>
         }
         <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="signingOut()" (click)="signOut()">{{ signingOut() ? 'Signing out…' : 'Sign out' }}</button>
       </section>
 
       @if (user.value()?.hasPassword) {
-        <section class="mt-4 flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-6" aria-labelledby="password-title">
+        <section class="mt-3 flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 sm:mt-4 sm:p-6" aria-labelledby="password-title">
           <svg lucideKeyRound class="size-6 text-ink-muted" aria-hidden="true"></svg>
           <div class="min-w-0 flex-1">
             <h2 id="password-title" class="font-semibold">Password</h2>
@@ -50,15 +50,26 @@
           <a routerLink="/change-password" class="btn-quiet">Change password</a>
         </section>
       }
+
+      @if (isAdmin()) {
+        <a routerLink="/admin" class="mt-4 flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-go md:hidden">
+          <svg lucideShieldCheck class="size-6 text-go" aria-hidden="true"></svg>
+          <span class="min-w-0 flex-1">
+            <span class="block font-semibold">Admin</span>
+            <span class="block text-sm text-ink-muted">Sign-in, Strava, riders and roles.</span>
+          </span>
+          <svg lucideChevronRight class="size-5 text-ink-muted" aria-hidden="true"></svg>
+        </a>
+      }
     }
 
     @case ('rider') {
-      <section class="mt-8" aria-labelledby="rider-title">
+      <section class="mt-6 sm:mt-8" aria-labelledby="rider-title">
         <h2 id="rider-title" class="section-title">Rider</h2>
         <p class="mt-1 text-ink-muted">Weight sets your speed on climbs; FTP and max heart rate set your zones. Kept on this device.</p>
-        <div class="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div class="mt-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
           @for (f of profileFields; track f.key) {
-            <label class="flex flex-col rounded-2xl border border-line bg-surface px-4 py-3 focus-within:border-go">
+            <label class="flex flex-col rounded-2xl border border-line bg-surface px-3 py-2.5 focus-within:border-go sm:px-4 sm:py-3">
               <span class="flex items-center gap-2 text-sm text-ink-muted">
                 @switch (f.key) {
                   @case ('weightKg') { <svg lucideWeight class="size-4" aria-hidden="true"></svg> }
@@ -69,7 +80,7 @@
                 {{ f.label }}
               </span>
               <span class="mt-1 flex items-baseline gap-1">
-                <input type="number" inputmode="decimal" [min]="f.min" [max]="f.max" class="min-h-12 w-full min-w-0 rounded-lg bg-transparent font-display text-4xl font-semibold tabular-nums outline-none" [value]="profile()[f.key]" (change)="setProfile(f.key, $any($event.target), f.min, f.max)" />
+                <input type="number" inputmode="decimal" [min]="f.min" [max]="f.max" class="min-h-11 w-full min-w-0 rounded-lg bg-transparent font-display text-3xl font-semibold tabular-nums outline-none sm:min-h-12 sm:text-4xl" [value]="profile()[f.key]" (change)="setProfile(f.key, $any($event.target), f.min, f.max)" />
                 <span class="text-ink-muted">{{ f.unit }}</span>
               </span>
             </label>
@@ -77,11 +88,11 @@
         </div>
       </section>
 
-      <section class="mt-10" aria-labelledby="screen-title">
+      <section class="mt-8 sm:mt-10" aria-labelledby="screen-title">
         <h2 id="screen-title" class="section-title">Ride screen</h2>
         <ul class="mt-4 divide-y divide-line rounded-2xl border border-line bg-surface">
           @for (o of viewOptions; track o.key) {
-            <li class="flex items-center gap-4 p-5">
+            <li class="flex items-center gap-4 p-4 sm:p-5">
               <label [for]="o.key" class="min-w-0 flex-1">
                 <span class="font-semibold">{{ o.label }}</span>
                 <span class="block text-sm text-ink-muted">{{ o.hint }}</span>
@@ -94,7 +105,7 @@
     }
 
     @case ('sign-in') {
-      <section class="mt-8" aria-labelledby="methods-title">
+      <section class="mt-6 sm:mt-8" aria-labelledby="methods-title">
         <h2 id="methods-title" class="section-title">Sign-in methods</h2>
         <p class="mt-1 text-ink-muted">Link Strava to upload your rides there and to sign in with it.</p>
 
@@ -107,9 +118,9 @@
 
         <ul class="mt-4 divide-y divide-line rounded-2xl border border-line bg-surface">
           @for (method of methods(); track method.id) {
-            <li class="flex flex-wrap items-center gap-4 p-5">
+            <li class="flex flex-wrap items-center gap-4 p-4 sm:p-5">
               <span class="size-3 shrink-0 rounded-full" [class]="method.linkedAt ? 'bg-go' : 'bg-line'" aria-hidden="true"></span>
-              <div class="min-w-0 flex-1">
+              <div class="min-w-0 flex-1 basis-48">
                 <p class="font-semibold">{{ method.name }}</p>
                 <p class="text-sm text-ink-muted">{{ method.linkedAt ? 'Linked ' + (method.linkedAt | date: 'mediumDate') : 'Not linked' }}</p>
               </div>
@@ -126,7 +137,7 @@
               }
             </li>
           } @empty {
-            <li class="p-5 text-ink-muted">No sign-in methods to show.</li>
+            <li class="p-4 sm:p-5 text-ink-muted">No sign-in methods to show.</li>
           }
         </ul>
       </section>

@@ -1,6 +1,9 @@
 @import 'tailwindcss';
 @import 'leaflet/dist/leaflet.css';
 
+/* A phone on its side: the sidebar has little height, so it drops what it can spare. */
+@custom-variant short (@media (max-height: 480px));
+
 /*
  * Ridden indoors, glanced at from a metre or two away, often in a dim room:
  * a dark night-road ground, high-contrast ink and one signal green for "go".
@@ -69,19 +72,19 @@
 /* Shared page pieces, used by every page template. */
 @layer components {
   .page {
-    @apply mx-auto max-w-5xl px-5 pt-8 pb-10 md:px-10 md:pt-12;
+    @apply mx-auto max-w-5xl px-4 pt-6 pb-8 sm:px-5 sm:pt-8 md:px-10 md:pt-12 md:pb-10;
   }
 
   .page-title {
-    @apply font-display text-5xl font-semibold tracking-tight uppercase;
+    @apply font-display text-4xl font-semibold tracking-tight uppercase sm:text-5xl;
   }
 
   .page-lede {
-    @apply mt-2 max-w-[60ch] text-lg text-ink-muted;
+    @apply mt-1 max-w-[60ch] text-ink-muted sm:mt-2 sm:text-lg;
   }
 
   .empty {
-    @apply mt-10 flex flex-col items-start rounded-2xl border border-line bg-surface p-6 md:p-10;
+    @apply mt-8 flex flex-col items-start rounded-2xl border border-line bg-surface p-5 md:mt-10 md:p-10;
   }
 
   .btn-go {
@@ -105,13 +108,19 @@
   /* Segmented control: one pill per section or period, the current one in signal green. */
   .tabs {
     @apply flex max-w-full gap-1 overflow-x-auto rounded-full border border-line p-1;
+    scrollbar-width: none;
   }
 
   .tab {
-    @apply inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-4 font-medium text-ink-muted transition-colors hover:text-ink;
+    @apply relative inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-4 font-medium text-ink-muted transition-colors hover:text-ink;
 
     &[aria-pressed='true'] {
       @apply bg-go text-go-ink;
+    }
+
+    /* Many tabs on a phone: the others show their icon only (the label stays for screen readers). */
+    &:not([aria-pressed='true']) .tab-label {
+      @apply max-sm:sr-only;
     }
   }
 
@@ -134,7 +143,7 @@
   }
 
   .section-title {
-    @apply flex items-center gap-2 font-display text-2xl font-semibold uppercase;
+    @apply flex items-center gap-2 font-display text-xl font-semibold uppercase sm:text-2xl;
   }
 }
 

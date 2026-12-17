@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { LucideBluetooth, LucideChevronDown, LucideChevronUp, LucideHeartPulse, LucideLayers, LucideMerge, LucidePause, LucidePlay } from '@lucide/angular';
@@ -29,8 +29,8 @@ const SAVE_SAMPLES_MS = 10_000;
     }
     @if (route.value(); as r) {
       @let h = hud();
-      <main class="mx-auto flex max-w-6xl flex-col gap-3 p-3 md:p-5">
-        <header class="flex flex-wrap items-center gap-2">
+      <main class="mx-auto flex max-w-6xl flex-col gap-3 p-3 md:p-5 short:gap-2 short:p-2">
+        <header class="flex flex-wrap items-center gap-2 short:in-data-focus:hidden">
           <div class="mr-auto min-w-0">
             <h1 class="truncate font-display text-2xl font-semibold uppercase leading-tight">{{ r.name }}</h1>
             <p class="text-sm text-ink-muted tabular-nums">{{ h.done }} of {{ h.total }} km · {{ h.left }} km to go · ↗ {{ h.climbed }} m</p>
@@ -48,15 +48,17 @@ const SAVE_SAMPLES_MS = 10_000;
               <svg lucideHeartPulse class="size-5" aria-hidden="true"></svg><span class="hidden sm:inline">HR</span>
             </button>
           }
-          <button type="button" class="btn-quiet disabled:opacity-50" [disabled]="saving() || elapsed() < 1" (click)="end(r.id)">{{ saving() ? 'Saving…' : 'End & export' }}</button>
-          @if (!finished()) {
-            <button type="button" class="btn-go min-w-32 justify-center gap-2" (click)="toggleRun()">
-              @if (running()) { <svg lucidePause class="size-5" aria-hidden="true"></svg> Pause } @else { <svg lucidePlay class="size-5" aria-hidden="true"></svg> {{ elapsed() ? 'Resume' : 'Start' }} }
-            </button>
-          }
+          <div class="flex basis-full gap-2 sm:basis-auto">
+            <button type="button" class="btn-quiet flex-1 justify-center disabled:opacity-50 sm:flex-none" [disabled]="saving() || elapsed() < 1" (click)="end(r.id)">{{ saving() ? 'Saving…' : 'End & export' }}</button>
+            @if (!finished()) {
+              <button type="button" class="btn-go flex-1 justify-center gap-2 sm:min-w-32 sm:flex-none" (click)="toggleRun()">
+                @if (running()) { <svg lucidePause class="size-5" aria-hidden="true"></svg> Pause } @else { <svg lucidePlay class="size-5" aria-hidden="true"></svg> {{ elapsed() ? 'Resume' : 'Start' }} }
+              </button>
+            }
+          </div>
         </header>
 
-        <div class="h-1.5 overflow-hidden rounded-full bg-raised" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="h.progress" aria-valuemin="0" aria-valuemax="100">
+        <div class="h-1.5 shrink-0 overflow-hidden rounded-full bg-raised short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="h.progress" aria-valuemin="0" aria-valuemax="100">
           <div class="h-full rounded-full bg-go transition-[width] duration-300" [style.width.%]="h.progress"></div>
         </div>
 
@@ -64,8 +66,15 @@ const SAVE_SAMPLES_MS = 10_000;
           <p class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-2" role="alert">{{ problem() }}</p>
         }
 
-        <div class="grid gap-3 lg:grid-cols-[1fr_20rem]">
-          <div class="relative h-72 sm:h-80 lg:h-auto lg:min-h-80">
+        <!-- short: a phone on its side keeps the numbers beside the road, not below the screen. -->
+        <div class="grid gap-3 lg:grid-cols-[1fr_20rem] short:h-[calc(100dvh-1rem)] short:grid-cols-[1fr_18rem] short:gap-2">
+          <!-- On a phone on its side, a tap on the road brings the header and menu back while riding. -->
+          <div class="relative h-72 sm:h-80 lg:h-auto lg:min-h-80 short:h-auto short:min-h-0">
+            @if (running()) {
+              <button type="button" class="absolute inset-0 z-10 hidden short:block" [attr.aria-label]="showTop() ? 'Hide the controls' : 'Show the controls'" (click)="showTop.update((v) => !v)">
+                <span class="absolute top-2 left-2 hidden min-h-11 items-center rounded-full border border-line bg-surface/80 px-3.5 text-sm text-ink-muted short:in-data-focus:inline-flex">Controls</span>
+              </button>
+            }
             <app-road-view class="absolute inset-0" [points]="r.points" [distance]="smoothDistance()" [cadence]="legCadence()" [speed]="speed()" [place]="place()" [full]="profile.fullRoad" />
             @if (!running() && !finished()) {
               <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">{{ elapsed() ? 'Paused' : trainerName() ? 'Pedal to start' : 'Press Start' }}</p>
@@ -78,7 +87,7 @@ const SAVE_SAMPLES_MS = 10_000;
             }
           </div>
 
-          <section class="flex flex-col overflow-hidden rounded-2xl border border-line bg-surface" aria-label="Live numbers">
+          <section class="live flex flex-col overflow-hidden rounded-2xl border border-line bg-surface short:min-h-0 short:overflow-y-auto" aria-label="Live numbers">
             <div class="relative px-4 pt-3 pb-3">
               <div class="absolute inset-0 opacity-15 transition-colors duration-700" [style.background]="'linear-gradient(135deg, ' + h.pz.color + ', transparent 70%)'"></div>
               <p class="relative flex items-center justify-between text-sm text-ink-muted">
@@ -197,6 +206,16 @@ const SAVE_SAMPLES_MS = 10_000;
     }
   `,
   styles: `
+    /* A phone on its side: the live numbers fit beside the road without scrolling. */
+    @media (max-height: 480px) {
+      .live .text-7xl { font-size: 2.5rem; }
+      .live .mt-3 { margin-top: 0.375rem; }
+      .live .size-7 { width: 1.25rem; height: 1.25rem; }
+      .live .text-4xl { font-size: 1.75rem; }
+      .live .py-3 { padding-block: 0.375rem; }
+      .live .pt-3 { padding-top: 0.5rem; }
+      .live .p-3 { padding: 0.5rem; }
+    }
     .device {
       display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.75rem; padding: 0 0.875rem;
       border: 1px solid var(--color-line); border-radius: 9999px; color: var(--color-ink-muted);
@@ -319,7 +338,14 @@ export class RideSession {
     };
   });
 
+  /** While riding on a short screen the header and menu hide; a tap on the road shows them. */
+  protected readonly showTop = signal(false);
+  private readonly focus = computed(() => this.running() && !this.showTop());
+
   constructor() {
+    const root = inject(DOCUMENT).documentElement;
+    effect(() => root.toggleAttribute('data-focus', this.focus()));
+    inject(DestroyRef).onDestroy(() => root.removeAttribute('data-focus'));
     const timer = setInterval(() => this.tick(), TICK_MS);
     let frame = 0;
     const draw = () => {
@@ -443,6 +469,7 @@ export class RideSession {
 
   /** Resuming after a pause starts a new step. */
   protected toggleRun(): void {
+    this.showTop.set(false);
     if (!this.running() && this.samples.at(-1)?.[8] === this.part()) this.part.update((p) => p + 1);
     this.running.set(!this.running());
   }

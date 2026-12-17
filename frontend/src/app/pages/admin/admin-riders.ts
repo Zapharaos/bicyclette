@@ -12,7 +12,7 @@ import { Rider, SUPERADMIN, explain } from './admin-api';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe],
   template: `
-    <section class="mt-8" aria-labelledby="riders-title">
+    <section class="mt-6 sm:mt-8" aria-labelledby="riders-title">
       <h2 id="riders-title" class="section-title">Riders</h2>
       @if (error()) {
         <p class="mt-4 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">{{ error() }}</p>
@@ -20,7 +20,7 @@ import { Rider, SUPERADMIN, explain } from './admin-api';
       @if (riders.value(); as list) {
         <ul class="mt-4 divide-y divide-line rounded-2xl border border-line bg-surface">
           @for (rider of list; track rider.id) {
-            <li class="flex flex-wrap items-start gap-x-6 gap-y-3 p-5">
+            <li class="flex flex-wrap items-start gap-x-6 gap-y-3 p-4 sm:p-5">
               <div class="min-w-48 flex-1">
                 <p class="font-semibold">{{ rider.displayName }}</p>
                 <p class="text-sm text-ink-muted">

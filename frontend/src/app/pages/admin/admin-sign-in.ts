@@ -10,7 +10,7 @@ import { AdminSwitches, Switches, explain } from './admin-api';
   selector: 'app-admin-sign-in',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="mt-8" [attr.aria-labelledby]="group() + '-switches-title'">
+    <section class="mt-6 sm:mt-8" [attr.aria-labelledby]="group() + '-switches-title'">
       <h2 [id]="group() + '-switches-title'" class="section-title">{{ group() === 'strava' ? 'Sign in with Strava' : 'Sign-in' }}</h2>
       @if (error()) {
         <p class="mt-4 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">{{ error() }}</p>
@@ -19,7 +19,7 @@ import { AdminSwitches, Switches, explain } from './admin-api';
         <ul class="mt-4 divide-y divide-line rounded-2xl border border-line bg-surface">
           @for (row of shown(); track row.key) {
             @let locked = s.locked[row.key] || (row.strava && !s.stravaAvailable);
-            <li class="flex items-center gap-4 p-5">
+            <li class="flex items-center gap-4 p-4 sm:p-5">
               <label [for]="row.key" class="min-w-0 flex-1">
                 <span class="font-semibold">{{ row.label }}</span>
                 <span class="block text-sm text-ink-muted">{{ row.strava && !s.stravaAvailable ? 'Save the Strava application above first.' : s.locked[row.key] ? 'Off in the server configuration.' : row.help }}</span>

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
-import { LucideBike, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideUserRound, LucideWeight, LucideZap } from '@lucide/angular';
+import { LucideBike, LucideChevronRight, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideShieldCheck, LucideUserRound, LucideWeight, LucideZap } from '@lucide/angular';
 import { finalize } from 'rxjs';
 
 import { AuthService, UserService } from '@core/api';
@@ -21,7 +21,7 @@ const LINK_ERRORS: Record<string, string> = {
 @Component({
   selector: 'app-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink, LucideBike, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideUserRound, LucideWeight, LucideZap],
+  imports: [DatePipe, RouterLink, LucideBike, LucideChevronRight, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideShieldCheck, LucideUserRound, LucideWeight, LucideZap],
   templateUrl: './settings.html',
 })
 export class Settings {
@@ -31,6 +31,8 @@ export class Settings {
   private readonly router = inject(Router);
   protected readonly user = inject(CurrentUser).user;
   private readonly config = inject(AuthConfigService).config;
+  /** Phones have no Admin entry in the bottom bar: Settings links to it instead. */
+  protected readonly isAdmin = computed(() => (this.user.value()?.permissions ?? []).some((p) => p === '*' || p.startsWith('admin.')));
 
   /** ?linked= and ?link_error= after a link, bound by the router. */
   readonly linked = input<string>();
