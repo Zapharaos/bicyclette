@@ -1,11 +1,24 @@
 import { Routes } from '@angular/router';
 
+import { signedIn, signedOut } from '@core/auth/auth.guard';
 import { Shell } from '@pages/shell/shell';
 
 export const routes: Routes = [
   {
+    path: 'login',
+    title: 'Sign in · Bicyclette',
+    canMatch: [signedOut],
+    loadComponent: () => import('@pages/login/login').then((m) => m.Login),
+  },
+  {
+    path: 'auth/callback',
+    title: 'Signing in · Bicyclette',
+    loadComponent: () => import('@pages/auth-callback/auth-callback').then((m) => m.AuthCallback),
+  },
+  {
     path: '',
     component: Shell,
+    canMatch: [signedIn],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'ride' },
       { path: 'ride', title: 'Ride · Bicyclette', loadComponent: () => import('@pages/ride/ride').then((m) => m.Ride) },

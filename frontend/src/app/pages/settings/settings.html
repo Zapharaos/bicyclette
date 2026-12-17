@@ -1,9 +1,25 @@
 <main class="page">
   <h1 class="page-title">Settings</h1>
-  <p class="page-lede">Your FTP, max heart rate and weight set your training zones and how fast you climb.</p>
+  <p class="page-lede">Your account, and soon your FTP, max heart rate and weight.</p>
 
-  <section class="empty" aria-labelledby="settings-empty">
-    <h2 id="settings-empty" class="text-xl font-semibold">Nothing to set yet</h2>
-    <p class="mt-1 max-w-[52ch] text-ink-muted">Rider settings arrive with the ride screen.</p>
+  <section class="mt-10 flex flex-wrap items-center gap-5 rounded-2xl border border-line bg-surface p-6" aria-labelledby="account-title">
+    @if (user.value(); as rider) {
+      @if (rider.avatarUrl.startsWith('https://')) {
+        <img [src]="rider.avatarUrl" alt="" class="size-16 rounded-full bg-raised object-cover" />
+      } @else {
+        <span class="grid size-16 place-items-center rounded-full bg-raised font-display text-2xl font-semibold" aria-hidden="true">{{ rider.displayName.charAt(0) }}</span>
+      }
+      <div class="min-w-0 flex-1">
+        <h2 id="account-title" class="truncate text-xl font-semibold">{{ rider.displayName }}</h2>
+        <p class="text-ink-muted">Signed in with Strava</p>
+      </div>
+    } @else if (user.error()) {
+      <h2 id="account-title" class="flex-1 text-ink-muted">Your account could not be loaded.</h2>
+      <button type="button" class="btn-quiet" (click)="user.reload()">Retry</button>
+    } @else {
+      <span class="size-16 animate-pulse rounded-full bg-raised" aria-hidden="true"></span>
+      <h2 id="account-title" class="flex-1 text-ink-muted">Loading your account…</h2>
+    }
+    <button type="button" class="btn-quiet" (click)="signOut()">Sign out</button>
   </section>
 </main>

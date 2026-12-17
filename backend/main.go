@@ -10,7 +10,11 @@ import (
 	"syscall"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/app"
+	"github.com/Zapharaos/bicyclette/backend/internal/auth"
+	"github.com/Zapharaos/bicyclette/backend/internal/database"
 	"github.com/Zapharaos/bicyclette/backend/internal/router"
+	"github.com/Zapharaos/bicyclette/backend/internal/users"
+	"github.com/Zapharaos/bicyclette/backend/migrations"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 )
@@ -26,7 +30,25 @@ func main() {
 	app.Init(Version, BuildDate)
 	defer app.RecoverPanic()
 
-	r := router.New()
+	// shortcut: no reconnect loop like purch's health monitor; the process exits and Docker restarts it. Add one if Postgres restarts on its own become common.
+	db, err := database.OpenPostgres()
+	if err != nil {
+		zap.L().Fatal("Cannot connect to Postgres", zap.Error(err))
+	}
+	defer db.Close()
+	if viper.GetBool("postgres.migrate_on_startup") {
+		if err := migrations.Migrate(db.DB); err != nil {
+			zap.L().Fatal("Cannot migrate the database", zap.Error(err))
+		}
+	}
+
+	store := users.NewPostgres(db)
+	a, err := auth.New(store)
+	if err != nil {
+		zap.L().Fatal("Cannot set up sign-in", zap.Error(err))
+	}
+
+	r := router.New(a, store)
 
 	srv := &http.Server{
 		Addr:    fmt.Sprintf("%s:%d", viper.GetString("server.host"), viper.GetInt("server.port")),
