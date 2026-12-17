@@ -115,14 +115,47 @@ auth:
   token_encryption_key: "ZGV2LXRva2VuLWtleS1DSEFOR0UtSU4tUFJPRC0wMDA="
 
   registration:
-    # Let a Strava athlete who has never signed in create an account.
-    # When false, only existing riders can sign in.
+    # Let people without an account create one when they first sign in.
+    # When false, only existing riders can sign in (and link providers).
     # Default value: true
     enabled: true
+
+  # Single sign-on with one OpenID Connect provider: tinyauth, Authelia, Authentik, Keycloak, Google…
+  # The provider must expose discovery (<issuer_url>/.well-known/openid-configuration).
+  # An existing account with the same verified email is linked on first sign-in.
+  oidc:
+    # Default value: false
+    enabled: false
+    # Name on the login button ("Sign in with <provider_name>"). Default value: "Tinyauth"
+    provider_name: "Tinyauth"
+    # Example: "https://auth.example.com"
+    issuer_url: ""
+    client_id: ""
+    # IMPORTANT: set via BICYCLETTE_AUTH_OIDC_CLIENT_SECRET.
+    client_secret: ""
+    # Register this URL as the redirect URI at the provider.
+    # Default value: "http://localhost:4200/api/v1/auth/oidc/callback"
+    redirect_url: "http://localhost:4200/api/v1/auth/oidc/callback"
+    # Scopes asked on top of "openid email profile". Default value: []
+    scopes: []
+    # Only trust addresses the provider marks email_verified. Turn off for a provider
+    # backed by your own directory (tinyauth + LDAP) that does not send the claim.
+    # Default value: true
+    require_verified_email: true
 
   # Sign in with Strava. Create an API application at https://www.strava.com/settings/api
   # with "Authorization Callback Domain" set to the host of redirect_url.
   strava:
+    # Offer "Connect with Strava" on the login page. Riders can always link Strava
+    # from Settings (ride upload) when the app below is configured.
+    # Default value: true
+    sign_in: true
+
+    # Let an athlete with no account create one by signing in with Strava. Anyone has
+    # a Strava account: keep it off to have accounts come from your own provider (OIDC).
+    # Default value: false
+    sign_up: false
+
     # IMPORTANT: set both via BICYCLETTE_AUTH_STRAVA_CLIENT_ID / BICYCLETTE_AUTH_STRAVA_CLIENT_SECRET.
     client_id: ""
     client_secret: ""

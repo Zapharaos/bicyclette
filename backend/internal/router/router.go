@@ -53,8 +53,9 @@ func New(a *auth.Auth, store users.Store) *Router {
 		// Sign-in. Rate-limited per IP: each call starts or finishes an OAuth round trip.
 		r.Route("/auth", func(r chi.Router) {
 			r.Use(httprate.LimitByIP(30, time.Minute))
-			r.Get("/strava/login", a.StravaLogin)
-			r.Get("/strava/callback", a.StravaCallback)
+			r.Get("/config", a.Config)
+			r.Get("/{provider}/login", a.Login)
+			r.Get("/{provider}/callback", a.Callback)
 			r.Post("/exchange", a.Exchange)
 		})
 
@@ -63,6 +64,8 @@ func New(a *auth.Auth, store users.Store) *Router {
 			r.Use(a.Middleware)
 			r.Get("/user/me", handlers.GetMe(store))
 			r.Post("/auth/sign-out", a.SignOut)
+			r.Post("/auth/{provider}/link", a.Link)
+			r.Delete("/user/identities/{provider}", a.Unlink)
 		})
 	})
 

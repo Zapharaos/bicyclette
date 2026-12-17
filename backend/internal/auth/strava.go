@@ -3,15 +3,17 @@ package auth
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
+	"github.com/Zapharaos/bicyclette/backend/internal/users"
 	"github.com/spf13/viper"
 	"golang.org/x/oauth2"
 )
 
 // Strava signs in with plain OAuth2 (no OpenID Connect): the token response
-// itself says which athlete signed in.
+// itself says which athlete signed in. Strava gives no email.
 
 type athlete struct {
 	ID        int64  `json:"id"`
@@ -35,18 +37,38 @@ func newStravaConfig() *oauth2.Config {
 	}
 }
 
-func stravaExchange(ctx context.Context, cfg *oauth2.Config, code string) (athlete, *oauth2.Token, error) {
-	tok, err := cfg.Exchange(ctx, code)
+func (a *Auth) stravaAccount(ctx context.Context, code, scope string) (externalAccount, error) {
+	tok, err := a.strava.Exchange(ctx, code)
 	if err != nil {
-		return athlete{}, nil, fmt.Errorf("code exchange: %w", err)
+		return externalAccount{}, fmt.Errorf("code exchange: %w", err)
 	}
 	raw, err := json.Marshal(tok.Extra("athlete"))
 	if err != nil {
-		return athlete{}, nil, err
+		return externalAccount{}, err
 	}
-	var a athlete
-	if err := json.Unmarshal(raw, &a); err != nil || a.ID == 0 {
-		return athlete{}, nil, errors.New("no athlete in token response")
+	var ath athlete
+	if err := json.Unmarshal(raw, &ath); err != nil || ath.ID == 0 {
+		return externalAccount{}, fmt.Errorf("no athlete in token response")
 	}
-	return a, tok, nil
+
+	access, err := a.sealer.seal(tok.AccessToken)
+	if err != nil {
+		return externalAccount{}, err
+	}
+	refresh, err := a.sealer.seal(tok.RefreshToken)
+	if err != nil {
+		return externalAccount{}, err
+	}
+	expiry := tok.Expiry
+	return externalAccount{
+		identity: users.Identity{
+			Provider:       providerStrava,
+			Subject:        strconv.FormatInt(ath.ID, 10),
+			AccessToken:    access,
+			RefreshToken:   refresh,
+			TokenExpiresAt: &expiry,
+			Scope:          scope,
+		},
+		profile: users.User{DisplayName: strings.TrimSpace(ath.Firstname + " " + ath.Lastname), AvatarURL: ath.Profile},
+	}, nil
 }

@@ -35,3 +35,39 @@ describe('Settings', () => {
     expect(TestBed.inject(Session).signedIn()).toBe(false);
   });
 });
+
+describe('Settings sign-in methods', () => {
+  async function render(identities: string[]) {
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      imports: [Settings],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    TestBed.inject(Session).start('jwt-1');
+    const fixture = TestBed.createComponent(Settings);
+    TestBed.tick();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/auth/config').flush({ signIn: [{ id: 'oidc', name: 'Tinyauth' }], linkable: ['oidc', 'strava'] });
+    http.expectOne('/api/v1/user/me').flush({
+      id: 'u1', displayName: 'Ana', avatarUrl: '', email: null, createdAt: '2026-12-17T00:00:00Z',
+      identities: identities.map((provider) => ({ provider, linkedAt: '2026-12-17T00:00:00Z' })),
+    });
+    await fixture.whenStable();
+    return { el: fixture.nativeElement as HTMLElement, http };
+  }
+
+  it('offers to link Strava and never to remove the last way in', async () => {
+    const { el } = await render(['oidc']);
+    expect(el.textContent).toContain('Tinyauth');
+    expect(el.querySelector('img[alt="Connect with Strava"]')).not.toBeNull();
+    expect([...el.querySelectorAll('button')].some((b) => b.textContent?.includes('Unlink'))).toBe(false);
+  });
+
+  it('can unlink one of two linked methods', async () => {
+    const { el, http } = await render(['oidc', 'strava']);
+    const unlink = [...el.querySelectorAll('button')].filter((b) => b.textContent?.includes('Unlink'));
+    expect(unlink.length).toBe(2);
+    unlink[1].click();
+    expect(http.expectOne('/api/v1/user/identities/strava').request.method).toBe('DELETE');
+  });
+});

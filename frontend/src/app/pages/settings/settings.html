@@ -11,7 +11,9 @@
       }
       <div class="min-w-0 flex-1">
         <h2 id="account-title" class="truncate text-xl font-semibold">{{ rider.displayName }}</h2>
-        <p class="text-ink-muted">Signed in with Strava</p>
+        @if (rider.email) {
+          <p class="truncate text-ink-muted">{{ rider.email }}</p>
+        }
       </div>
     } @else if (user.error()) {
       <h2 id="account-title" class="flex-1 text-ink-muted">Your account could not be loaded.</h2>
@@ -21,5 +23,41 @@
       <h2 id="account-title" class="flex-1 text-ink-muted">Loading your account…</h2>
     }
     <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="signingOut()" (click)="signOut()">{{ signingOut() ? 'Signing out…' : 'Sign out' }}</button>
+  </section>
+
+  <section class="mt-8" aria-labelledby="methods-title">
+    <h2 id="methods-title" class="font-display text-2xl font-semibold uppercase">Sign-in methods</h2>
+    <p class="mt-1 text-ink-muted">Link Strava to upload your rides there and to sign in with it.</p>
+
+    @if (linked()) {
+      <p class="mt-4 rounded-xl border border-go/60 bg-go/10 px-4 py-3" role="status">Linked. You can now sign in with it too.</p>
+    }
+    @if (linkMessage(); as text) {
+      <p class="mt-4 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">{{ text }}</p>
+    }
+
+    <ul class="mt-4 divide-y divide-line rounded-2xl border border-line bg-surface">
+      @for (method of methods(); track method.id) {
+        <li class="flex flex-wrap items-center gap-4 p-5">
+          <div class="min-w-0 flex-1">
+            <p class="font-semibold">{{ method.name }}</p>
+            <p class="text-sm text-ink-muted">{{ method.linkedAt ? 'Linked ' + (method.linkedAt | date: 'mediumDate') : 'Not linked' }}</p>
+          </div>
+          @if (method.linkedAt) {
+            @if (linkedCount() > 1) {
+              <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="busy() === method.id" (click)="unlink(method.id)">Unlink</button>
+            }
+          } @else if (method.id === 'strava') {
+            <button type="button" class="rounded-md disabled:opacity-60" [disabled]="busy() === method.id" (click)="link(method.id)">
+              <img src="strava/connect-with-strava.svg" alt="Connect with Strava" width="237" height="48" />
+            </button>
+          } @else {
+            <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="busy() === method.id" (click)="link(method.id)">Link</button>
+          }
+        </li>
+      } @empty {
+        <li class="p-5 text-ink-muted">No sign-in methods to show.</li>
+      }
+    </ul>
   </section>
 </main>

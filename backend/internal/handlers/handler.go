@@ -14,7 +14,12 @@ func GetHealth(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// GetMe returns the signed-in user.
+type me struct {
+	users.User
+	Identities []users.Identity `json:"identities"`
+}
+
+// GetMe returns the signed-in user and the providers linked to the account.
 func GetMe(store users.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, _ := auth.UserID(r.Context())
@@ -29,7 +34,13 @@ func GetMe(store users.Store) http.HandlerFunc {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		ids, err := store.Identities(r.Context(), id)
+		if err != nil {
+			zap.L().Error("GetMe identities", zap.Error(err))
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(u)
+		_ = json.NewEncoder(w).Encode(me{User: u, Identities: ids})
 	}
 }
