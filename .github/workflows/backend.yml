@@ -8,8 +8,6 @@ on:
       - "backend/**"
       - ".github/workflows/backend.yml"
   pull_request:
-    branches:
-      - main
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
@@ -26,7 +24,17 @@ jobs:
         working-directory: backend
 
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout cannot fetch from a SHA-256 repository (it sets up a SHA-1 one), so check out by hand.
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
 
       - name: Setup Go
         uses: actions/setup-go@v5
