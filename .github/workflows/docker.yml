@@ -1,7 +1,6 @@
 name: Docker
 
-# Checks that both Docker images still build. Nothing is published:
-# images are built and run locally with deploy/compose.yml.
+# Checks that both Docker images still build. Nothing is published.
 
 on:
   push:
