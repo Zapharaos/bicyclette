@@ -5,6 +5,5 @@ export * from './auth-password-change-request';
 export * from './auth-password-login-request';
 export * from './auth-public-config';
 export * from './auth-public-provider';
-export * from './auth-token-response';
 export * from './handlers-me';
 export * from './users-identity';

@@ -242,7 +242,7 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	jwtToken, err := a.issueToken(user.ID, user.MustChangePassword)
+	jwtToken, err := a.issueToken(user.ID)
 	if err != nil {
 		fail("failed", err)
 		return

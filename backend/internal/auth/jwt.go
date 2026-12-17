@@ -19,20 +19,6 @@ type session struct {
 	userID    uuid.UUID
 	jti       uuid.UUID
 	expiresAt time.Time
-	// mustChangePassword: signed in with a known default password; only changing it is allowed.
-	mustChangePassword bool
-}
-
-type claims struct {
-	jwt.RegisteredClaims
-	MustChangePassword bool `json:"pwc,omitempty"`
-}
-
-// passwordChangeRoutes are all a session with a default password may call.
-var passwordChangeRoutes = map[string]bool{
-	"GET /api/v1/user/me":        true,
-	"PUT /api/v1/user/password":  true,
-	"POST /api/v1/auth/sign-out": true,
 }
 
 // UserID returns the id of the signed-in user, set by Middleware.
@@ -41,22 +27,19 @@ func UserID(ctx context.Context) (uuid.UUID, bool) {
 	return s.userID, ok
 }
 
-func (a *Auth) issueToken(userID uuid.UUID, mustChangePassword bool) (string, error) {
+func (a *Auth) issueToken(userID uuid.UUID) (string, error) {
 	now := time.Now()
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ID:        uuid.NewString(),
-			Subject:   userID.String(),
-			IssuedAt:  jwt.NewNumericDate(now),
-			NotBefore: jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(a.tokenTTL)),
-		},
-		MustChangePassword: mustChangePassword,
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		ID:        uuid.NewString(),
+		Subject:   userID.String(),
+		IssuedAt:  jwt.NewNumericDate(now),
+		NotBefore: jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(a.tokenTTL)),
 	}).SignedString(a.signingKey)
 }
 
 func (a *Auth) parseToken(raw string) (session, error) {
-	var claims claims
+	var claims jwt.RegisteredClaims
 	_, err := jwt.ParseWithClaims(raw, &claims, func(t *jwt.Token) (any, error) {
 		// Only HMAC: refuses "alg: none" and algorithm-confusion tokens.
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
@@ -75,7 +58,7 @@ func (a *Auth) parseToken(raw string) (session, error) {
 	if err != nil {
 		return session{}, err
 	}
-	return session{userID: userID, jti: jti, expiresAt: claims.ExpiresAt.Time, mustChangePassword: claims.MustChangePassword}, nil
+	return session{userID: userID, jti: jti, expiresAt: claims.ExpiresAt.Time}, nil
 }
 
 // Middleware lets a request through only with a valid, not signed-out "Authorization: Bearer <jwt>".
@@ -99,10 +82,6 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		}
 		if revoked {
 			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		if s.mustChangePassword && !passwordChangeRoutes[r.Method+" "+r.URL.Path] {
-			http.Error(w, "password-change-required", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, s)))

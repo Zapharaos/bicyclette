@@ -16,10 +16,8 @@ type User struct {
 	Email       *string   `db:"email" json:"email"`
 	Username    *string   `db:"username" json:"username"`
 	// HasPassword: the account can sign in with username and password.
-	HasPassword bool `db:"has_password" json:"hasPassword" validate:"required"`
-	// MustChangePassword: the password is a known default and must be replaced first.
-	MustChangePassword bool      `db:"must_change_password" json:"mustChangePassword" validate:"required"`
-	CreatedAt          time.Time `db:"created_at" json:"createdAt" validate:"required"`
+	HasPassword bool      `db:"has_password" json:"hasPassword" validate:"required"`
+	CreatedAt   time.Time `db:"created_at" json:"createdAt" validate:"required"`
 }
 
 // Identity links a user to an account at a provider. Tokens are already encrypted;
@@ -57,7 +55,7 @@ type Store interface {
 	FindByUsername(ctx context.Context, username string) (User, []byte, bool, error)
 	// PasswordHash returns the user's password hash, nil when the account has no password.
 	PasswordHash(ctx context.Context, id uuid.UUID) ([]byte, error)
-	// SetPassword stores a new password hash and lifts the must-change flag.
+	// SetPassword stores a new password hash.
 	SetPassword(ctx context.Context, id uuid.UUID, hash []byte) error
 	// RevokeToken refuses the JWT with this id from now until it expires.
 	RevokeToken(ctx context.Context, jti uuid.UUID, expiresAt time.Time) error

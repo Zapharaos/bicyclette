@@ -9,8 +9,6 @@ CREATE TABLE "users"
     -- Password sign-in, only for accounts that have a hash (bcrypt); nobody signs up with one.
     "username"             varchar(64),
     "password_hash"        text,
-    -- The password is a known default and must be replaced before anything else.
-    "must_change_password" boolean   NOT NULL DEFAULT false,
     "created_at"    timestamptz      NOT NULL DEFAULT (NOW()),
     "last_login_at" timestamptz      NOT NULL DEFAULT (NOW())
 );

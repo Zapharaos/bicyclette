@@ -15,9 +15,9 @@ GONOSUMDB ?=
 GO_OPT=GOPROXY=$(GOPROXY) GOINSECURE=$(GOINSECURE) GONOSUMDB=$(GONOSUMDB) GOSUMDB=$(GOSUMDB) GO111MODULE=$(GO111MODULE) CGO_ENABLED=$(CGO_ENABLED) GOOS=$(GOOS)
 
 # Swagger: spec from the annotations (swag), then the Angular client (openapi-generator), both in Docker
-SWAG_VERSION = v1.16.4
+SWAG_VERSION = v2.0.0-rc6
 GO_IMAGE = golang:1.26
-OPENAPI_GENERATOR_IMAGE = openapitools/openapi-generator-cli:v7.11.0
+OPENAPI_GENERATOR_IMAGE = openapitools/openapi-generator-cli:v7.28.0
 UI_API_DIR ?= ../frontend/src/app/core/api
 
 # Docker
@@ -73,7 +73,7 @@ swagger: swagger-init swagger-gen
 
 swagger-init:
 	docker run --rm -e GOTOOLCHAIN=auto -v "$(CURDIR)":/code -v bicyclette-gomod:/go/pkg/mod -w /code $(GO_IMAGE) \
-		sh -c "go install github.com/swaggo/swag/cmd/swag@$(SWAG_VERSION) && swag init -g main.go -d ./ --parseInternal -ot yaml -o docs"
+		sh -c "go install github.com/swaggo/swag/v2/cmd/swag@$(SWAG_VERSION) && swag init --v3.1 -g main.go -d ./ --parseInternal -ot yaml -o docs"
 
 swagger-gen:
 	mkdir -p "$(UI_API_DIR)"

@@ -21,10 +21,6 @@ export interface HandlersMe {
     hasPassword: boolean;
     id: string;
     identities: Array<UsersIdentity>;
-    /**
-     * MustChangePassword: the password is a known default and must be replaced first.
-     */
-    mustChangePassword: boolean;
     username?: string;
 }
 

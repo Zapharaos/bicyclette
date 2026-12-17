@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 
-import { passwordChanged, signedIn, signedOut } from '@core/auth/auth.guard';
+import { signedIn, signedOut } from '@core/auth/auth.guard';
 import { Shell } from '@pages/shell/shell';
 
 export const routes: Routes = [
@@ -24,7 +24,7 @@ export const routes: Routes = [
   {
     path: '',
     component: Shell,
-    canMatch: [signedIn, passwordChanged],
+    canMatch: [signedIn],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'ride' },
       { path: 'ride', title: 'Ride · Bicyclette', loadComponent: () => import('@pages/ride/ride').then((m) => m.Ride) },

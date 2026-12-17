@@ -49,9 +49,9 @@ export class Login {
     this.api
       .passwordLogin({ username: this.username(), password: this.password() })
       .subscribe({
-        next: ({ token, mustChangePassword }) => {
+        next: ({ token }) => {
           this.session.start(token);
-          void this.router.navigate([mustChangePassword ? '/change-password' : '/ride']);
+          void this.router.navigate(['/ride']);
         },
         error: (e: { status?: number }) => {
           this.signingIn.set(false);
