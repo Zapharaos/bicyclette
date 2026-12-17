@@ -1,0 +1,80 @@
+# Production stack: prebuilt images from GHCR, nothing is built here.
+# The whole app is served on one port (BICYCLETTE_PORT): the frontend forwards /api to the backend.
+# Put a reverse proxy with HTTPS in front of it. Host-specific settings go in compose.override.yml (not versioned).
+# Deploying = ./deploy.sh <tag> (backup, restart; the backend migrates on start). Rolling back = ./deploy.sh rollback.
+name: bicyclette
+
+services:
+
+  postgres:
+    # Fixed major version: a major upgrade needs a dump/restore, never an implicit pull
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - backend
+
+  # Applies pending migrations on start (postgres.migrate_on_startup), then serves the API.
+  backend:
+    image: ghcr.io/${GHCR_OWNER:-zapharaos}/bicyclette-backend:${BICYCLETTE_TAG:?}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      APP_ENV: prod
+      BICYCLETTE_APP_BASE_URL: ${BICYCLETTE_PUBLIC_URL:?}
+      BICYCLETTE_AUTH_STRAVA_REDIRECT_URL: ${BICYCLETTE_PUBLIC_URL}/api/v1/auth/strava/callback
+      BICYCLETTE_AUTH_JWT_SIGNING_KEY: ${BICYCLETTE_AUTH_JWT_SIGNING_KEY:?}
+      BICYCLETTE_AUTH_TOKEN_ENCRYPTION_KEY: ${BICYCLETTE_AUTH_TOKEN_ENCRYPTION_KEY:?}
+      BICYCLETTE_POSTGRES_HOSTNAME: postgres
+      BICYCLETTE_POSTGRES_USERNAME: ${POSTGRES_USER}
+      BICYCLETTE_POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      BICYCLETTE_POSTGRES_DBNAME: ${POSTGRES_DB}
+    volumes:
+      - logs:/app/logs
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+      - default   # outbound access (Strava, SSO provider)
+
+  frontend:
+    image: ghcr.io/${GHCR_OWNER:-zapharaos}/bicyclette-frontend:${BICYCLETTE_UI_TAG:-${BICYCLETTE_TAG}}
+    restart: unless-stopped
+    environment:
+      BICYCLETTE_BACKEND: backend:3000
+    ports:
+      - "${BICYCLETTE_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - backend
+      - default
+
+volumes:
+  db-data:
+  logs:
+
+networks:
+  backend:
+    internal: true
+  default:
