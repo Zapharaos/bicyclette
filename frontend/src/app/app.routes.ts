@@ -5,6 +5,13 @@ import { Shell } from '@pages/shell/shell';
 
 export const routes: Routes = [
   {
+    path: '',
+    pathMatch: 'full',
+    title: 'Bicyclette · Ride real roads indoors',
+    canMatch: [signedOut],
+    loadComponent: () => import('@pages/landing/landing').then((m) => m.Landing),
+  },
+  {
     path: 'login',
     title: 'Sign in · Bicyclette',
     canMatch: [signedOut],
@@ -29,7 +36,7 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'ride' },
       { path: 'ride', title: 'Ride · Bicyclette', loadComponent: () => import('@pages/ride/ride').then((m) => m.Ride) },
       { path: 'ride/:id', title: 'Riding · Bicyclette', loadComponent: () => import('@pages/ride/ride-session').then((m) => m.RideSession) },
-      { path: 'rides', title: 'History · Bicyclette', loadComponent: () => import('@pages/rides/rides').then((m) => m.Rides) },
+      { path: 'rides', title: 'Activities · Bicyclette', loadComponent: () => import('@pages/rides/rides').then((m) => m.Rides) },
       { path: 'routes', title: 'Routes · Bicyclette', loadComponent: () => import('@pages/routes/routes').then((m) => m.RoutesPage) },
       { path: 'routes/:id', title: 'Route · Bicyclette', loadComponent: () => import('@pages/routes/route-detail').then((m) => m.RouteDetail) },
       { path: 'settings', title: 'Settings · Bicyclette', loadComponent: () => import('@pages/settings/settings').then((m) => m.Settings) },

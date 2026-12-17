@@ -11,7 +11,7 @@ import { RideList } from './ride-list';
   imports: [RideList],
   template: `
     <main class="page">
-      <h1 class="page-title">History</h1>
+      <h1 class="page-title">Activities</h1>
       <p class="page-lede">Every ride you finished or ended, with how it went.</p>
       @if (rides.error()) {
         <p class="mt-6 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">Your rides could not be loaded. <button type="button" class="underline" (click)="rides.reload()">Retry</button></p>

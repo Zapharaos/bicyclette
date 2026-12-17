@@ -73,7 +73,7 @@
     @if (all.length) {
       <div class="mt-10 flex flex-wrap items-center justify-between gap-3">
         <h2 class="font-display text-2xl font-semibold uppercase">Your routes</h2>
-        <a routerLink="/rides" class="text-ink-muted underline-offset-4 hover:text-go hover:underline">All rides →</a>
+        <a routerLink="/rides" class="text-ink-muted underline-offset-4 hover:text-go hover:underline">All activities →</a>
       </div>
       <div class="mt-3 flex flex-wrap items-center gap-3" role="search">
         <input type="search" placeholder="Search routes" aria-label="Search your routes by name" class="min-h-11 min-w-0 flex-1 rounded-full border border-line bg-raised px-4 hover:border-ink" [value]="query()" (input)="query.set($any($event.target).value)" />
