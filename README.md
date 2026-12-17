@@ -1,5 +1,10 @@
 # Bicyclette
 
+[![Release](https://img.shields.io/github/v/release/Zapharaos/bicyclette?sort=semver)](https://github.com/Zapharaos/bicyclette/releases)
+[![Backend CI](https://github.com/Zapharaos/bicyclette/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/Zapharaos/bicyclette/actions/workflows/backend.yml)
+[![Frontend CI](https://github.com/Zapharaos/bicyclette/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/Zapharaos/bicyclette/actions/workflows/frontend.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 Ride real roads on your home trainer. Bicyclette connects to a smart trainer and a heart-rate source over Bluetooth, plays a route you imported as GPX with the trainer following its slope, and sends the ride to Strava when you are done.
 
 ![A route in Bicyclette: the road on a map, with its distance, climbing and estimated time](frontend/public/landing/route.png)
@@ -87,3 +92,7 @@ Web Bluetooth works in Chromium-based browsers (Chrome, Edge) on a secure origin
 
 - Backend: `make test`, `make swagger` (regenerates `docs/swagger.yaml` and the Angular API client), `make help` for the rest.
 - Frontend: `npm test`, `npm run lint`.
+
+## License
+
+Bicyclette is released under the [MIT License](LICENSE).
