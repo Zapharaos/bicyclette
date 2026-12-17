@@ -28,6 +28,8 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'ride' },
       { path: 'ride', title: 'Ride · Bicyclette', loadComponent: () => import('@pages/ride/ride').then((m) => m.Ride) },
+      { path: 'ride/:id', title: 'Riding · Bicyclette', loadComponent: () => import('@pages/ride/ride-session').then((m) => m.RideSession) },
+      { path: 'rides', title: 'History · Bicyclette', loadComponent: () => import('@pages/rides/rides').then((m) => m.Rides) },
       { path: 'routes', title: 'Routes · Bicyclette', loadComponent: () => import('@pages/routes/routes').then((m) => m.RoutesPage) },
       { path: 'routes/:id', title: 'Route · Bicyclette', loadComponent: () => import('@pages/routes/route-detail').then((m) => m.RouteDetail) },
       { path: 'settings', title: 'Settings · Bicyclette', loadComponent: () => import('@pages/settings/settings').then((m) => m.Settings) },

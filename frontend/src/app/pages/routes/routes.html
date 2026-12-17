@@ -24,9 +24,38 @@
     </p>
   }
 
-  @if (routes.value(); as list) {
+  @if (routes.value()?.length) {
+    <div class="mt-8 flex flex-wrap items-center gap-3" role="search">
+      <input
+        type="search"
+        placeholder="Search routes"
+        aria-label="Search routes by name"
+        class="min-h-11 min-w-0 flex-1 rounded-full border border-line bg-raised px-4 hover:border-ink"
+        [value]="query()"
+        (input)="query.set($any($event.target).value)"
+      />
+      <div class="flex gap-1" role="group" aria-label="Difficulty">
+        @for (l of levels; track l) {
+          <button type="button" class="min-h-11 rounded-full border border-line px-4 hover:border-ink" [class.bg-go]="level() === l" [class.text-go-ink]="level() === l" [attr.aria-pressed]="level() === l" (click)="level.set(level() === l ? '' : l)">{{ l }}</button>
+        }
+      </div>
+      <select aria-label="Sort routes" class="min-h-11 rounded-full border border-line bg-raised px-4 hover:border-ink" [value]="sort()" (change)="sort.set($any($event.target).value)">
+        <option value="newest">Newest</option>
+        <option value="shortest">Shortest</option>
+        <option value="longest">Longest</option>
+        <option value="flattest">Least climbing</option>
+        <option value="hilliest">Most climbing</option>
+      </select>
+    </div>
+  }
+
+  @if (routes.value(); as all) {
+    @let list = shown();
+    @if (all.length && !list.length) {
+      <p class="mt-6 text-ink-muted">No route matches. <button type="button" class="underline" (click)="query.set(''); level.set('')">Clear the search</button></p>
+    }
     @if (list.length) {
-      <ul class="mt-8 grid gap-3 sm:grid-cols-2">
+      <ul class="mt-6 grid gap-3 sm:grid-cols-2">
         @for (r of list; track r.id) {
           <li>
             <a
@@ -61,7 +90,7 @@
           </li>
         }
       </ul>
-    } @else {
+    } @else if (!all.length) {
       <section class="empty" aria-labelledby="routes-empty">
         <h2 id="routes-empty" class="text-xl font-semibold">No routes yet</h2>
         <p class="mt-1 max-w-[52ch] text-ink-muted">

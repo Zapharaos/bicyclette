@@ -20,7 +20,7 @@ describe('Shell', () => {
   it('links to every section', async () => {
     const { fixture } = render();
     const links = [...(fixture.nativeElement as HTMLElement).querySelectorAll('ul a')].map((a) => a.textContent?.trim());
-    expect(links).toEqual(['Ride', 'Routes', 'Settings']);
+    expect(links).toEqual(['Ride', 'Routes', 'History', 'Settings']);
   });
 
   it('shows the server as online when the health check answers', async () => {

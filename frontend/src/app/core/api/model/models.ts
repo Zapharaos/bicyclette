@@ -19,6 +19,8 @@ export * from './auth-strava-app-input';
 export * from './auth-switches';
 export * from './handlers-me';
 export * from './routes-point';
+export * from './routes-ride';
+export * from './routes-ride-input';
 export * from './routes-route';
 export * from './routes-summary';
 export * from './users-identity';

@@ -7,6 +7,7 @@ import { AuthService, UserService } from '@core/api';
 import { AuthConfigService } from '@core/auth/auth-config';
 import { CurrentUser } from '@core/auth/current-user';
 import { Session } from '@core/auth/session';
+import { loadProfile, saveProfile } from '../ride/ride-physics';
 
 /** Why linking a provider failed (see auth.Callback). */
 const LINK_ERRORS: Record<string, string> = {
@@ -33,6 +34,35 @@ export class Settings {
   /** ?linked= and ?link_error= after a link, bound by the router. */
   readonly linked = input<string>();
   readonly link_error = input<string>();
+
+  /** Weight, FTP and max HR, for the ride's physics and zones. */
+  protected readonly profile = signal(loadProfile());
+  protected readonly profileFields = [
+    { key: 'weightKg', label: 'Your weight', unit: 'kg', min: 30, max: 200 },
+    { key: 'bikeKg', label: 'Bike weight', unit: 'kg', min: 3, max: 30 },
+    { key: 'ftp', label: 'FTP', unit: 'W', min: 50, max: 600 },
+    { key: 'maxHr', label: 'Max heart rate', unit: 'bpm', min: 100, max: 230 },
+  ] as const;
+
+  protected readonly viewOptions = [
+    { key: 'showPlaces', label: 'Show the street and place you ride through', hint: 'Looked up on OpenStreetMap as you ride, about every 250 m.' },
+    { key: 'fullRoad', label: 'Draw the whole route at once', hint: 'Instead of the stretch around you. Heavier on long routes.' },
+  ] as const;
+
+  protected toggle(key: 'showPlaces' | 'fullRoad', on: boolean): void {
+    this.profile.update((p) => ({ ...p, [key]: on }));
+    saveProfile(this.profile());
+  }
+
+  protected setProfile(key: 'weightKg' | 'bikeKg' | 'ftp' | 'maxHr', field: HTMLInputElement, min: number, max: number): void {
+    const v = field.valueAsNumber;
+    if (!(v >= min && v <= max)) {
+      field.value = String(this.profile()[key]);
+      return;
+    }
+    this.profile.update((p) => ({ ...p, [key]: v }));
+    saveProfile(this.profile());
+  }
 
   protected readonly signingOut = signal(false);
   protected readonly busy = signal<string | null>(null);

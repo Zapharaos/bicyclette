@@ -1,10 +1,10 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 
 import { RoutesService } from '@core/api';
 import { RouteOutline } from './route-outline';
-import { explainImport, hoursMinutes, km, metres, percent } from './route-data';
+import { difficulty, explainImport, hoursMinutes, km, metres, percent } from './route-data';
 
 @Component({
   selector: 'app-routes',
@@ -16,6 +16,24 @@ export class RoutesPage {
   private readonly api = inject(RoutesService);
 
   protected readonly routes = rxResource({ stream: () => this.api.listRoutes() });
+  protected readonly query = signal('');
+  protected readonly level = signal<'' | 'Easy' | 'Moderate' | 'Hard'>('');
+  protected readonly sort = signal<'newest' | 'shortest' | 'longest' | 'flattest' | 'hilliest'>('newest');
+  protected readonly levels = ['Easy', 'Moderate', 'Hard'] as const;
+  /** The list as searched, filtered by our rating and sorted. */
+  protected readonly shown = computed(() => {
+    const q = this.query().trim().toLowerCase();
+    const by = {
+      newest: () => 0,
+      shortest: (a: Row, b: Row) => a.distanceM - b.distanceM,
+      longest: (a: Row, b: Row) => b.distanceM - a.distanceM,
+      flattest: (a: Row, b: Row) => a.elevationGainM - b.elevationGainM,
+      hilliest: (a: Row, b: Row) => b.elevationGainM - a.elevationGainM,
+    }[this.sort()];
+    return (this.routes.value() ?? [])
+      .filter((r) => r.name.toLowerCase().includes(q) && (!this.level() || difficulty(r.distanceM, r.elevationGainM) === this.level()))
+      .sort(by);
+  });
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly km = km;
@@ -42,3 +60,5 @@ export class RoutesPage {
     this.routes.reload();
   }
 }
+
+interface Row { distanceM: number; elevationGainM: number }

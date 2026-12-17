@@ -1,0 +1,46 @@
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { rxResource } from '@angular/core/rxjs-interop';
+
+import { RidesService } from '@core/api';
+import { hoursMinutes, km } from '../routes/route-data';
+import { RideList } from './ride-list';
+
+@Component({
+  selector: 'app-rides',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RideList],
+  template: `
+    <main class="page">
+      <h1 class="page-title">History</h1>
+      <p class="page-lede">Every ride you finished or ended, with how it went.</p>
+      @if (rides.error()) {
+        <p class="mt-6 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">Your rides could not be loaded. <button type="button" class="underline" (click)="rides.reload()">Retry</button></p>
+      }
+      @if (rides.value(); as list) {
+        @if (list.length) {
+          <dl class="mt-6 grid grid-cols-3 gap-3">
+            @for (t of totals(); track t.label) {
+              <div class="rounded-2xl border border-line bg-surface px-4 py-3">
+                <dt class="text-sm text-ink-muted">{{ t.label }}</dt>
+                <dd class="font-display text-3xl font-semibold tabular-nums">{{ t.value }}</dd>
+              </div>
+            }
+          </dl>
+        }
+        <app-ride-list class="mt-6 block" [rides]="list" />
+      }
+    </main>
+  `,
+})
+export class Rides {
+  private readonly api = inject(RidesService);
+  protected readonly rides = rxResource({ stream: () => this.api.listRides() });
+  protected readonly totals = computed(() => {
+    const list = this.rides.value() ?? [];
+    return [
+      { label: 'Rides', value: String(list.length) },
+      { label: 'Distance', value: `${km(list.reduce((s, r) => s + r.distanceM, 0))} km` },
+      { label: 'Time', value: hoursMinutes(list.reduce((s, r) => s + r.durationS, 0)) },
+    ];
+  });
+}

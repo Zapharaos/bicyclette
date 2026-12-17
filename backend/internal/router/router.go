@@ -75,6 +75,8 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store) *
 			r.Post("/routes", rts.ImportRoute)
 			r.Get("/routes/{id}", rts.GetRoute)
 			r.Delete("/routes/{id}", rts.DeleteRoute)
+			r.Get("/rides", rts.ListRides)
+			r.Post("/rides", rts.SaveRide)
 
 			// Admin panel: each route needs its permission.
 			r.Route("/admin", func(r chi.Router) {
