@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
-import { httpResource } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { LucideBike, LucideRoute, LucideSettings } from '@lucide/angular';
 
-import { environment } from '@environments/environment';
+import { HealthService } from '@core/api';
 
 @Component({
   selector: 'app-shell',
@@ -12,7 +12,8 @@ import { environment } from '@environments/environment';
   templateUrl: './shell.html',
 })
 export class Shell {
-  protected readonly health = httpResource.text(() => `${environment.apiUrl}/api/v1/health`);
+  private readonly api = inject(HealthService);
+  protected readonly health = rxResource({ stream: () => this.api.getHealth() });
   protected readonly serverState = computed(() => {
     const status = this.health.status();
     return status === 'resolved' ? 'online' : status === 'error' ? 'offline' : 'checking';

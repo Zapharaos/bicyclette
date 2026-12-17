@@ -57,6 +57,7 @@ func New(a *auth.Auth, store users.Store) *Router {
 			r.Get("/{provider}/login", a.Login)
 			r.Get("/{provider}/callback", a.Callback)
 			r.Post("/exchange", a.Exchange)
+			r.Post("/password/login", a.PasswordLogin)
 		})
 
 		// Signed-in rider only.
@@ -66,6 +67,7 @@ func New(a *auth.Auth, store users.Store) *Router {
 			r.Post("/auth/sign-out", a.SignOut)
 			r.Post("/auth/{provider}/link", a.Link)
 			r.Delete("/user/identities/{provider}", a.Unlink)
+			r.Put("/user/password", a.ChangePassword)
 		})
 	})
 

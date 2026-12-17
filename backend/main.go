@@ -20,6 +20,18 @@ import (
 	"go.uber.org/zap"
 )
 
+// Swagger: `make swagger-init` writes docs/swagger.yaml from these annotations and the
+// handlers' ones; `make swagger-gen` turns it into the Angular client (frontend/src/app/core/api).
+//
+//	@title						Bicyclette API
+//	@version					1.0
+//	@description				Indoor cycling: riders, routes, rides.
+//	@BasePath					/
+//	@securityDefinitions.apikey	Bearer
+//	@in							header
+//	@name						Authorization
+//	@description				"Bearer <JWT>", from /api/v1/auth/exchange or /api/v1/auth/password/login.
+
 var (
 	// Version is the binary version + build number
 	Version = ""

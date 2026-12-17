@@ -1,3 +1,4 @@
+import { BASE_PATH } from '@core/api';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -11,7 +12,7 @@ describe('Settings', () => {
     localStorage.clear();
     TestBed.configureTestingModule({
       imports: [Settings],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }],
     });
     TestBed.inject(Session).start('jwt-1');
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -41,7 +42,7 @@ describe('Settings sign-in methods', () => {
     localStorage.clear();
     TestBed.configureTestingModule({
       imports: [Settings],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }],
     });
     TestBed.inject(Session).start('jwt-1');
     const fixture = TestBed.createComponent(Settings);

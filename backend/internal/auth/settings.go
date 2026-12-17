@@ -92,19 +92,28 @@ func (s Settings) signUpEnabled(provider string) bool {
 
 // PublicProvider is a sign-in button on the login page.
 type PublicProvider struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID   string `json:"id" validate:"required"`
+	Name string `json:"name" validate:"required"`
 }
 
 // PublicConfig tells the frontend which providers to offer.
 type PublicConfig struct {
-	SignIn   []PublicProvider `json:"signIn"`
-	Linkable []string         `json:"linkable"`
+	SignIn   []PublicProvider `json:"signIn" validate:"required"`
+	Linkable []string         `json:"linkable" validate:"required"`
+	// Password: the username and password form is always offered.
+	Password bool `json:"password" validate:"required"`
 }
 
 // Config answers the sign-in options (public: the login page needs it).
+//
+//	@Id			AuthConfig
+//	@Summary	Sign-in options for the login page
+//	@Tags		Auth
+//	@Produce	json
+//	@Success	200	{object}	PublicConfig
+//	@Router		/api/v1/auth/config [get]
 func (a *Auth) Config(w http.ResponseWriter, _ *http.Request) {
-	cfg := PublicConfig{SignIn: []PublicProvider{}, Linkable: []string{}}
+	cfg := PublicConfig{SignIn: []PublicProvider{}, Linkable: []string{}, Password: true}
 	if a.settings.signInEnabled(providerOIDC) {
 		name := a.settings.OIDC.ProviderName
 		if name == "" {

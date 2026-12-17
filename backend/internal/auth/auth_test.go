@@ -20,6 +20,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/spf13/viper"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // memStore is an in-memory users.Store.
@@ -28,10 +29,11 @@ type memStore struct {
 	users      map[uuid.UUID]users.User
 	identities map[string]users.Identity
 	revoked    map[uuid.UUID]bool
+	passwords  map[uuid.UUID][]byte
 }
 
 func newMemStore() *memStore {
-	return &memStore{users: map[uuid.UUID]users.User{}, identities: map[string]users.Identity{}, revoked: map[uuid.UUID]bool{}}
+	return &memStore{users: map[uuid.UUID]users.User{}, identities: map[string]users.Identity{}, revoked: map[uuid.UUID]bool{}, passwords: map[uuid.UUID][]byte{}}
 }
 
 func (m *memStore) RevokeToken(_ context.Context, jti uuid.UUID, _ time.Time) error {
@@ -121,6 +123,33 @@ func (m *memStore) RecordLogin(_ context.Context, u users.User, id users.Identit
 	if id.AccessToken != nil {
 		m.identities[id.Provider+"/"+id.Subject] = id
 	}
+	return nil
+}
+
+func (m *memStore) FindByUsername(_ context.Context, username string) (users.User, []byte, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, u := range m.users {
+		if u.Username != nil && strings.EqualFold(*u.Username, username) && m.passwords[u.ID] != nil {
+			return u, m.passwords[u.ID], true, nil
+		}
+	}
+	return users.User{}, nil, false, nil
+}
+
+func (m *memStore) PasswordHash(_ context.Context, id uuid.UUID) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.passwords[id], nil
+}
+
+func (m *memStore) SetPassword(_ context.Context, id uuid.UUID, hash []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.passwords[id] = hash
+	u := m.users[id]
+	u.MustChangePassword = false
+	m.users[id] = u
 	return nil
 }
 
@@ -294,7 +323,7 @@ func (e *testEnv) token(t *testing.T, loc *url.URL) (string, session) {
 	}
 	rec := httptest.NewRecorder()
 	e.a.Exchange(rec, httptest.NewRequest("POST", "/api/v1/auth/exchange", strings.NewReader(`{"code":"`+loc.Query().Get("code")+`"}`)))
-	var resp exchangeResponse
+	var resp ExchangeResponse
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil || resp.Token == "" {
 		t.Fatalf("exchange: %d %v", rec.Code, err)
 	}
@@ -431,7 +460,7 @@ func TestLinkAndUnlinkStrava(t *testing.T) {
 	}
 
 	rec := e.do("POST", "/auth/strava/link", token)
-	var resp linkResponse
+	var resp LinkResponse
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("link = %d %v", rec.Code, err)
 	}
@@ -509,7 +538,7 @@ func TestMiddleware(t *testing.T) {
 	e := newTestAuth(t, nil)
 	a := e.a
 	userID := uuid.New()
-	valid, _ := a.issueToken(userID)
+	valid, _ := a.issueToken(userID, false)
 	none, _ := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.RegisteredClaims{
 		ID: uuid.NewString(), Subject: userID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 	}).SignedString(jwt.UnsafeAllowNoneSignatureType)
@@ -549,8 +578,8 @@ func TestMiddleware(t *testing.T) {
 func TestSignOutRevokesTheToken(t *testing.T) {
 	e := newTestAuth(t, nil)
 	a := e.a
-	token, _ := a.issueToken(uuid.New())
-	other, _ := a.issueToken(uuid.New())
+	token, _ := a.issueToken(uuid.New(), false)
+	other, _ := a.issueToken(uuid.New(), false)
 
 	call := func(h http.Handler, method, path, tok string) int {
 		req := httptest.NewRequest(method, path, nil)
@@ -569,5 +598,93 @@ func TestSignOutRevokesTheToken(t *testing.T) {
 	}
 	if got := call(ok, "GET", "/api/v1/user/me", other); got != http.StatusOK {
 		t.Fatalf("other session = %d, want 200", got)
+	}
+}
+
+// passwordEnv routes the password endpoints like the router does, with one account
+// holding a known default password (as the default admin will).
+func passwordEnv(t *testing.T) (*Auth, *memStore, http.Handler, users.User) {
+	t.Helper()
+	e := newTestAuth(t, nil)
+	a, store := e.a, e.store
+	hash, _ := bcrypt.GenerateFromPassword([]byte("admin"), bcrypt.MinCost)
+	name := "admin"
+	u := users.User{ID: uuid.New(), DisplayName: "Admin", Username: &name, HasPassword: true, MustChangePassword: true}
+	store.users[u.ID] = u
+	store.passwords[u.ID] = hash
+
+	r := chi.NewRouter()
+	r.Post("/api/v1/auth/password/login", a.PasswordLogin)
+	r.Group(func(r chi.Router) {
+		r.Use(a.Middleware)
+		r.Get("/api/v1/user/me", func(http.ResponseWriter, *http.Request) {})
+		r.Get("/api/v1/rides", func(http.ResponseWriter, *http.Request) {})
+		r.Put("/api/v1/user/password", a.ChangePassword)
+	})
+	return a, store, r, u
+}
+
+func call(h http.Handler, method, path, token, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestDefaultPasswordMustChangeFirst(t *testing.T) {
+	_, store, h, u := passwordEnv(t)
+
+	// Wrong password and unknown user get the same answer.
+	for _, body := range []string{`{"username":"admin","password":"nope"}`, `{"username":"nobody","password":"admin"}`} {
+		if rec := call(h, "POST", "/api/v1/auth/password/login", "", body); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s = %d, want 401", body, rec.Code)
+		}
+	}
+
+	rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"ADMIN","password":"admin"}`)
+	var login TokenResponse
+	if err := json.NewDecoder(rec.Body).Decode(&login); err != nil || !login.MustChangePassword {
+		t.Fatalf("login = %d %+v %v", rec.Code, login, err)
+	}
+
+	// Until the password changes, only /user/me, the change itself and sign-out work.
+	if rec := call(h, "GET", "/api/v1/rides", login.Token, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("other route with default password = %d, want 403", rec.Code)
+	}
+	if rec := call(h, "GET", "/api/v1/user/me", login.Token, ""); rec.Code != http.StatusOK {
+		t.Fatalf("me = %d", rec.Code)
+	}
+
+	for _, body := range []string{
+		`{"current":"wrong","new":"a-long-enough-password"}`, // wrong current password
+		`{"current":"admin","new":"short"}`,                  // too short
+	} {
+		if rec := call(h, "PUT", "/api/v1/user/password", login.Token, body); rec.Code < 400 {
+			t.Fatalf("%s accepted", body)
+		}
+	}
+
+	rec = call(h, "PUT", "/api/v1/user/password", login.Token, `{"current":"admin","new":"a-long-enough-password"}`)
+	var changed TokenResponse
+	if err := json.NewDecoder(rec.Body).Decode(&changed); err != nil || changed.Token == "" || changed.MustChangePassword {
+		t.Fatalf("change = %d %+v %v", rec.Code, changed, err)
+	}
+	if rec := call(h, "GET", "/api/v1/rides", changed.Token, ""); rec.Code != http.StatusOK {
+		t.Fatalf("other route after change = %d", rec.Code)
+	}
+	if rec := call(h, "GET", "/api/v1/user/me", login.Token, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("default-password session after change = %d, want 401", rec.Code)
+	}
+	if store.users[u.ID].MustChangePassword {
+		t.Fatal("flag not lifted")
+	}
+	if rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"admin"}`); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("old password = %d", rec.Code)
+	}
+	if rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"a-long-enough-password"}`); rec.Code != http.StatusOK {
+		t.Fatalf("new password = %d", rec.Code)
 	}
 }

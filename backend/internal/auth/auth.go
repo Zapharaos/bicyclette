@@ -88,6 +88,14 @@ type externalAccount struct {
 }
 
 // Login redirects the browser to the provider's sign-in page.
+//
+//	@Id				Login
+//	@Summary		Sign in with a provider
+//	@Description	Browser navigation, not an API call: redirects to the provider's sign-in page, or to /login?error=provider-disabled.
+//	@Tags			Auth
+//	@Param			provider	path	string	true	"strava or oidc"
+//	@Success		302
+//	@Router			/api/v1/auth/{provider}/login [get]
 func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
 	if !a.settings.signInEnabled(provider) {
@@ -103,12 +111,22 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
-type linkResponse struct {
-	URL string `json:"url"`
+type LinkResponse struct {
+	URL string `json:"url" validate:"required"`
 }
 
 // Link starts linking a provider to the signed-in rider. It answers the provider URL
 // to open: a plain redirect could not carry the rider's JWT.
+//
+//	@Id			Link
+//	@Summary	Start linking a provider to the signed-in rider
+//	@Tags		User
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		provider	path		string	true	"strava or oidc"
+//	@Success	200			{object}	LinkResponse
+//	@Failure	404			"Provider not linkable"
+//	@Router		/api/v1/auth/{provider}/link [post]
 func (a *Auth) Link(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
 	if !a.settings.linkable(provider) {
@@ -122,7 +140,7 @@ func (a *Auth) Link(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 		return
 	}
-	writeJSON(w, linkResponse{URL: target})
+	writeJSON(w, LinkResponse{URL: target})
 }
 
 func (a *Auth) startFlow(ctx context.Context, fs flowState) (string, error) {
@@ -151,6 +169,17 @@ func (a *Auth) startFlow(ctx context.Context, fs flowState) (string, error) {
 }
 
 // Callback finishes a sign-in or a link. Every failure redirects to a page that can explain it.
+//
+//	@Id				Callback
+//	@Summary		Provider callback
+//	@Description	The provider sends the browser here. Redirects to /auth/callback?code=<one-time code> after a sign-in, to /settings?linked=<provider> after a link, or to /login?error=<reason> (/settings?error=<reason>).
+//	@Tags			Auth
+//	@Param			provider	path	string	true	"strava or oidc"
+//	@Param			state		query	string	true	"CSRF state from the login redirect"
+//	@Param			code		query	string	false	"Authorization code"
+//	@Param			error		query	string	false	"Set when the person refused"
+//	@Success		302
+//	@Router			/api/v1/auth/{provider}/callback [get]
 func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
 	q := r.URL.Query()
@@ -213,7 +242,7 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	jwtToken, err := a.issueToken(user.ID)
+	jwtToken, err := a.issueToken(user.ID, user.MustChangePassword)
 	if err != nil {
 		fail("failed", err)
 		return
@@ -295,17 +324,28 @@ func (a *Auth) link(ctx context.Context, userID uuid.UUID, acc externalAccount) 
 	return "", a.users.Link(ctx, acc.identity)
 }
 
-type exchangeRequest struct {
-	Code string `json:"code"`
+type ExchangeRequest struct {
+	Code string `json:"code" validate:"required"`
 }
 
-type exchangeResponse struct {
-	Token string `json:"token"`
+type ExchangeResponse struct {
+	Token string `json:"token" validate:"required"`
 }
 
 // Exchange trades the one-time code from the callback redirect for the JWT.
+//
+//	@Id			Exchange
+//	@Summary	Trade the one-time code for a session
+//	@Tags		Auth
+//	@Accept		json
+//	@Produce	json
+//	@Param		request	body		ExchangeRequest	true	"One-time code"
+//	@Success	200		{object}	ExchangeResponse
+//	@Failure	400		"No code"
+//	@Failure	401		"Unknown, used or expired code"
+//	@Router		/api/v1/auth/exchange [post]
 func (a *Auth) Exchange(w http.ResponseWriter, r *http.Request) {
-	var req exchangeRequest
+	var req ExchangeRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil || req.Code == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -315,10 +355,20 @@ func (a *Auth) Exchange(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	writeJSON(w, exchangeResponse{Token: token})
+	writeJSON(w, ExchangeResponse{Token: token})
 }
 
 // Unlink removes a provider from the signed-in rider, as long as another way to sign in remains.
+//
+//	@Id			Unlink
+//	@Summary	Unlink a provider
+//	@Tags		User
+//	@Security	Bearer
+//	@Param		provider	path	string	true	"strava or oidc"
+//	@Success	204
+//	@Failure	404	"Not linked"
+//	@Failure	409	"It is the last way to sign in"
+//	@Router		/api/v1/user/identities/{provider} [delete]
 func (a *Auth) Unlink(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
 	userID, _ := UserID(r.Context())
@@ -339,6 +389,9 @@ func (a *Auth) Unlink(w http.ResponseWriter, r *http.Request) {
 	if !linked {
 		w.WriteHeader(http.StatusNotFound)
 		return
+	}
+	if hash, err := a.users.PasswordHash(r.Context(), userID); err == nil && hash != nil {
+		remaining = true
 	}
 	if !remaining {
 		w.WriteHeader(http.StatusConflict) // it is the rider's last way in

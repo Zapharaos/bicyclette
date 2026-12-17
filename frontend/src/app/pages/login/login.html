@@ -22,9 +22,28 @@
       }
       @if (config.error()) {
         <p class="text-ink-muted" role="alert">Bicyclette's server could not be reached. <button type="button" class="underline" (click)="config.reload()">Retry</button></p>
-      } @else if (config.value()?.signIn?.length === 0) {
-        <p class="text-ink-muted">Signing in is not set up on this server yet.</p>
       }
     </div>
+
+    @if (config.value()?.password) {
+      @let others = (config.value()?.signIn?.length ?? 0) > 0;
+      <form class="flex flex-col gap-3" [class]="others ? 'mt-8 border-t border-line pt-6' : 'mt-4'" (ngSubmit)="signInWithPassword()">
+        @if (others) {
+          <h2 class="text-sm font-semibold tracking-wide text-ink-muted uppercase">Or with a password</h2>
+        }
+        @if (passwordError(); as text) {
+          <p class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">{{ text }}</p>
+        }
+        <label class="flex flex-col gap-1">
+          <span class="text-sm">Username</span>
+          <input name="username" required autocomplete="username" class="min-h-11 rounded-xl border border-line bg-raised px-4" [ngModel]="username()" (ngModelChange)="username.set($event)" />
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-sm">Password</span>
+          <input name="password" type="password" required autocomplete="current-password" class="min-h-11 rounded-xl border border-line bg-raised px-4" [ngModel]="password()" (ngModelChange)="password.set($event)" />
+        </label>
+        <button type="submit" class="btn-quiet self-start disabled:opacity-60" [disabled]="signingIn()">{{ signingIn() ? 'Signing in…' : 'Sign in' }}</button>
+      </form>
+    }
   </div>
 </main>

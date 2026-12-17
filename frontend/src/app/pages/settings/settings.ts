@@ -1,13 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { HttpClient } from '@angular/common/http';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 
+import { AuthService, UserService } from '@core/api';
 import { AuthConfigService } from '@core/auth/auth-config';
 import { CurrentUser } from '@core/auth/current-user';
 import { Session } from '@core/auth/session';
-import { environment } from '@environments/environment';
 
 /** Why linking a provider failed (see auth.Callback). */
 const LINK_ERRORS: Record<string, string> = {
@@ -20,11 +19,12 @@ const LINK_ERRORS: Record<string, string> = {
 @Component({
   selector: 'app-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe],
+  imports: [DatePipe, RouterLink],
   templateUrl: './settings.html',
 })
 export class Settings {
-  private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
+  private readonly users = inject(UserService);
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   protected readonly user = inject(CurrentUser).user;
@@ -60,7 +60,7 @@ export class Settings {
   protected link(provider: string): void {
     this.busy.set(provider);
     this.failure.set(null);
-    this.http.post<{ url: string }>(`${environment.apiUrl}/api/v1/auth/${provider}/link`, null).subscribe({
+    this.users.link(provider).subscribe({
       next: ({ url }) => window.location.assign(url),
       error: () => {
         this.busy.set(null);
@@ -72,8 +72,8 @@ export class Settings {
   protected unlink(provider: string): void {
     this.busy.set(provider);
     this.failure.set(null);
-    this.http
-      .delete(`${environment.apiUrl}/api/v1/user/identities/${provider}`)
+    this.users
+      .unlink(provider)
       .pipe(finalize(() => this.busy.set(null)))
       .subscribe({
         next: () => this.user.reload(),
@@ -84,8 +84,8 @@ export class Settings {
   /** Revokes the token on the server, then forgets it here, even if the server could not be reached. */
   protected signOut(): void {
     this.signingOut.set(true);
-    this.http
-      .post(`${environment.apiUrl}/api/v1/auth/sign-out`, null)
+    this.auth
+      .signOut()
       .pipe(
         finalize(() => {
           this.session.end();
