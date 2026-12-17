@@ -73,3 +73,18 @@ func TestParseGPXPlannedTime(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 }
+
+func TestMakePreview(t *testing.T) {
+	pts := make([]Point, 250)
+	for i := range pts {
+		pts[i] = Point{Lat: float64(i)}
+	}
+	p := MakePreview(pts, 100)
+	// Every second point (0, 2, … 248) and the last one.
+	if len(p) != 126 || p[0][0] != 0 || p[len(p)-1][0] != 249 {
+		t.Fatalf("%d points, %v … %v", len(p), p[0], p[len(p)-1])
+	}
+	if p := MakePreview(pts[:2], 100); len(p) != 2 {
+		t.Fatalf("%v", p)
+	}
+}

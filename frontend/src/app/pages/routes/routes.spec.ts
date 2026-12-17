@@ -47,12 +47,15 @@ describe('RoutesPage', () => {
   it('lists the routes', async () => {
     const { fixture, http, el } = setup();
     http.expectOne('/api/v1/routes').flush([
-      { id: 'r1', name: 'Col du Galibier', createdAt: '', distanceM: 34800, elevationGainM: 1245, elevationLossM: 10, minElevationM: 1400, maxElevationM: 2642, maxGrade: 10.1, durationS: 9000, durationEstimated: true },
+      { id: 'r1', name: 'Col du Galibier', createdAt: '', distanceM: 34800, elevationGainM: 1245, elevationLossM: 10, minElevationM: 1400, maxElevationM: 2642, maxGrade: 10.1, durationS: 9000, durationEstimated: true, preview: [[48.5, 7.5], [48.2, 7.45]] },
     ]);
     await fixture.whenStable();
     expect(el.textContent).toContain('Col du Galibier');
     expect(el.textContent).toContain('34.8');
     expect(el.querySelector('a[href="/routes/r1"]')).not.toBeNull();
+    // The outline: north (start) at the top, the finish below it.
+    const [start, end] = [...el.querySelectorAll('app-route-outline circle')].map((c) => Number(c.getAttribute('cy')));
+    expect(start).toBeLessThan(end);
   });
 
   it('uploads a GPX file and says why a bad one was refused', async () => {

@@ -26,7 +26,7 @@ export class RouteMap implements OnDestroy {
   constructor() {
     afterNextRender(() => {
       const latlngs = this.points().map((p) => L.latLng(p.lat, p.lon));
-      this.map = L.map(this.host.nativeElement, { scrollWheelZoom: false });
+      this.map = L.map(this.host.nativeElement);
       // OpenStreetMap's own tiles, darkened in styles.css to sit on the night-road ground.
       // shortcut: OSM's free tile server suits one rider; switch to a hosted tile provider if usage grows.
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {

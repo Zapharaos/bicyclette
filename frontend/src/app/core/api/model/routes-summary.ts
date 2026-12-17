@@ -30,5 +30,9 @@ export interface RoutesSummary {
     maxGrade: number;
     minElevationM: number;
     name: string;
+    /**
+     * Preview is about 100 [lat, lon] pairs along the track, to draw its outline.
+     */
+    preview: Array<Array<number>>;
 }
 

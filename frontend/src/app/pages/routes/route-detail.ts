@@ -51,17 +51,30 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent } from
 
         <ul class="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 font-display text-2xl font-semibold tabular-nums" aria-label="Route summary">
           <li class="rounded-md bg-ink px-2.5 py-0.5 font-sans text-sm font-semibold text-ground" title="Our rating, from distance and climbing">{{ rating() }}</li>
-          <li class="flex items-center gap-2" [title]="r.durationEstimated ? 'Estimated: this file had no planned times' : 'Planned time from the file'">
+          <li class="flex items-center gap-2" title="Time at the average speed">
             <svg lucideTimer class="size-6 text-ink-muted" aria-hidden="true"></svg>
-            <span class="sr-only">Duration</span>{{ r.durationEstimated ? '≈ ' : '' }}{{ duration() }}
+            <span class="sr-only">Duration</span>{{ duration() }}
           </li>
           <li class="flex items-center gap-2">
             <svg lucideMoveHorizontal class="size-6 text-ink-muted" aria-hidden="true"></svg>
             <span class="sr-only">Distance</span>{{ km(r.distanceM) }}<span class="text-lg text-ink-muted">km</span>
           </li>
-          <li class="flex items-center gap-2">
-            <svg lucideGauge class="size-6 text-ink-muted" aria-hidden="true"></svg>
-            <span class="sr-only">Average speed</span>{{ speed() }}<span class="text-lg text-ink-muted">km/h</span>
+          <li>
+            <label class="flex items-center gap-2" title="Your average speed: the time follows it">
+              <svg lucideGauge class="size-6 text-ink-muted" aria-hidden="true"></svg>
+              <span class="sr-only">Average speed</span>
+              <input
+                type="number"
+                min="5"
+                max="60"
+                step="0.5"
+                inputmode="decimal"
+                class="min-h-11 w-[5.5ch] rounded-lg border border-line bg-raised px-1.5 text-center font-display tabular-nums [appearance:textfield] hover:border-ink [&::-webkit-inner-spin-button]:appearance-none"
+                [value]="speed()"
+                (change)="setSpeed(r.id, $any($event.target))"
+              />
+              <span class="text-lg text-ink-muted">km/h</span>
+            </label>
           </li>
           <li class="flex items-center gap-2">
             <svg lucideArrowUpRight class="size-6 text-ink-muted" aria-hidden="true"></svg>
@@ -73,10 +86,7 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent } from
           </li>
         </ul>
 
-        <section class="mt-8" aria-labelledby="map-title">
-          <h2 id="map-title" class="font-display text-2xl font-semibold uppercase">Map</h2>
-          <app-route-map class="mt-3" [points]="r.points" [cursor]="cursor()" />
-        </section>
+        <app-route-map class="mt-6" [points]="r.points" [cursor]="cursor()" />
 
         <section class="mt-8" aria-labelledby="profile-title">
           <h2 id="profile-title" class="font-display text-2xl font-semibold uppercase">Elevation</h2>
@@ -134,10 +144,19 @@ export class RouteDetail {
     const r = this.route.value();
     return r ? difficulty(r.distanceM, r.elevationGainM) : '';
   });
-  protected readonly duration = computed(() => hoursMinutes(this.route.value()?.durationS ?? 0));
+  /** The rider's own speed for this route, if they changed it. */
+  private readonly customSpeed = signal<{ id: string; kmh: number } | null>(null);
+  /** km/h: the rider's, else the one the file plans (or our estimate). */
   protected readonly speed = computed(() => {
     const r = this.route.value();
-    return r && r.durationS > 0 ? percent(r.distanceM / r.durationS * 3.6) : '–';
+    if (!r) return 0;
+    const stored = Number(localStorage.getItem(speedKey(r.id)));
+    const custom = this.customSpeed();
+    return custom?.id === r.id ? custom.kmh : (stored > 0 ? stored : Math.round((r.distanceM / r.durationS) * 36) / 10);
+  });
+  protected readonly duration = computed(() => {
+    const r = this.route.value();
+    return r && this.speed() > 0 ? hoursMinutes(r.distanceM / (this.speed() / 3.6)) : '–';
   });
 
   protected readonly elevationStats = computed(() => {
@@ -159,6 +178,16 @@ export class RouteDetail {
     return gradeBands(r.points).map((m, i) => ({ label: BANDS[i].label, color: BANDS[i].color, km: km(m), share: (m / total) * 100 }));
   });
 
+  protected setSpeed(id: string, field: HTMLInputElement): void {
+    const kmh = field.valueAsNumber;
+    if (!(kmh >= 5 && kmh <= 60)) {
+      field.value = String(this.speed());
+      return;
+    }
+    localStorage.setItem(speedKey(id), String(kmh));
+    this.customSpeed.set({ id, kmh });
+  }
+
   protected remove(id: string, name: string): void {
     if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
     this.busy.set(true);
@@ -168,3 +197,5 @@ export class RouteDetail {
     });
   }
 }
+
+const speedKey = (id: string) => `route-speed:${id}`;

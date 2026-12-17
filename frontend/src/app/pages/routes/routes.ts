@@ -3,12 +3,13 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 
 import { RoutesService } from '@core/api';
+import { RouteOutline } from './route-outline';
 import { explainImport, hoursMinutes, km, metres, percent } from './route-data';
 
 @Component({
   selector: 'app-routes',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink],
+  imports: [RouterLink, RouteOutline],
   templateUrl: './routes.html',
 })
 export class RoutesPage {

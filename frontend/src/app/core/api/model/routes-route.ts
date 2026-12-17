@@ -32,5 +32,9 @@ export interface RoutesRoute {
     minElevationM: number;
     name: string;
     points: Array<RoutesPoint>;
+    /**
+     * Preview is about 100 [lat, lon] pairs along the track, to draw its outline.
+     */
+    preview: Array<Array<number>>;
 }
 
