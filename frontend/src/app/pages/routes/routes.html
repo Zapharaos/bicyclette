@@ -1,9 +1,77 @@
 <main class="page">
-  <h1 class="page-title">Routes</h1>
-  <p class="page-lede">The roads you can ride, each with its map and elevation profile.</p>
+  <div class="flex flex-wrap items-end gap-4">
+    <div class="flex-1">
+      <h1 class="page-title">Routes</h1>
+      <p class="page-lede">The roads you can ride, each with its map and elevation profile.</p>
+    </div>
+    <label class="btn-go cursor-pointer has-disabled:opacity-60">
+      {{ busy() ? 'Importing…' : 'Import GPX' }}
+      <input
+        #file
+        type="file"
+        accept=".gpx,application/gpx+xml"
+        multiple
+        class="sr-only"
+        [disabled]="busy()"
+        (change)="import(file)"
+      />
+    </label>
+  </div>
 
-  <section class="empty" aria-labelledby="routes-empty">
-    <h2 id="routes-empty" class="text-xl font-semibold">No routes yet</h2>
-    <p class="mt-1 max-w-[52ch] text-ink-muted">Importing GPX files from Strava, Komoot or Garmin Connect is coming next.</p>
-  </section>
+  @if (error()) {
+    <p class="mt-6 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">
+      {{ error() }}
+    </p>
+  }
+
+  @if (routes.value(); as list) {
+    @if (list.length) {
+      <ul class="mt-8 grid gap-3 sm:grid-cols-2">
+        @for (r of list; track r.id) {
+          <li>
+            <a
+              [routerLink]="['/routes', r.id]"
+              class="flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-ink hover:bg-raised"
+            >
+              <app-route-outline
+                class="size-24 shrink-0 rounded-xl bg-ground"
+                [preview]="r.preview"
+              />
+              <div class="min-w-0">
+                <h2 class="truncate text-lg font-semibold">{{ r.name }}</h2>
+                <p class="mt-2 flex flex-wrap gap-x-5 font-display text-xl tabular-nums">
+                  <span
+                    >{{ hoursMinutes(r.durationS) }}
+                    <span class="text-base text-ink-muted">h</span></span
+                  >
+                  <span
+                    >{{ km(r.distanceM) }} <span class="text-base text-ink-muted">km</span></span
+                  >
+                  <span
+                    >{{ metres(r.elevationGainM) }}
+                    <span class="text-base text-ink-muted">m up</span></span
+                  >
+                  <span
+                    >{{ percent(r.maxGrade) }}
+                    <span class="text-base text-ink-muted">% max</span></span
+                  >
+                </p>
+              </div>
+            </a>
+          </li>
+        }
+      </ul>
+    } @else {
+      <section class="empty" aria-labelledby="routes-empty">
+        <h2 id="routes-empty" class="text-xl font-semibold">No routes yet</h2>
+        <p class="mt-1 max-w-[52ch] text-ink-muted">
+          Import a GPX file exported from Strava, Komoot, Garmin Connect or any route planner.
+        </p>
+      </section>
+    }
+  } @else if (routes.error()) {
+    <p class="mt-6 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">
+      Your routes could not be loaded. Try again in a moment.
+    </p>
+  }
 </main>

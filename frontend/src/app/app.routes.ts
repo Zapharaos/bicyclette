@@ -29,6 +29,7 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'ride' },
       { path: 'ride', title: 'Ride · Bicyclette', loadComponent: () => import('@pages/ride/ride').then((m) => m.Ride) },
       { path: 'routes', title: 'Routes · Bicyclette', loadComponent: () => import('@pages/routes/routes').then((m) => m.RoutesPage) },
+      { path: 'routes/:id', title: 'Route · Bicyclette', loadComponent: () => import('@pages/routes/route-detail').then((m) => m.RouteDetail) },
       { path: 'settings', title: 'Settings · Bicyclette', loadComponent: () => import('@pages/settings/settings').then((m) => m.Settings) },
       { path: 'admin', title: 'Admin · Bicyclette', loadComponent: () => import('@pages/admin/admin').then((m) => m.Admin) },
     ],

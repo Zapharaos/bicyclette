@@ -15,6 +15,7 @@ import (
 	"github.com/Zapharaos/bicyclette/backend/internal/auth"
 	"github.com/Zapharaos/bicyclette/backend/internal/database"
 	"github.com/Zapharaos/bicyclette/backend/internal/router"
+	"github.com/Zapharaos/bicyclette/backend/internal/routes"
 	"github.com/Zapharaos/bicyclette/backend/internal/users"
 	"github.com/Zapharaos/bicyclette/backend/migrations"
 	"github.com/spf13/viper"
@@ -63,7 +64,7 @@ func main() {
 		zap.L().Fatal("Cannot set up sign-in", zap.Error(err))
 	}
 
-	r := router.New(a, store, adminStore)
+	r := router.New(a, store, adminStore, routes.NewStore(db))
 
 	srv := &http.Server{
 		Addr:    fmt.Sprintf("%s:%d", viper.GetString("server.host"), viper.GetInt("server.port")),

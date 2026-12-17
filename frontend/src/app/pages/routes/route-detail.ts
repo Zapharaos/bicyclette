@@ -1,0 +1,201 @@
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { rxResource } from '@angular/core/rxjs-interop';
+import { Router, RouterLink } from '@angular/router';
+import {
+  LucideArrowDownRight,
+  LucideArrowDownToLine,
+  LucideArrowLeft,
+  LucideArrowUpRight,
+  LucideArrowUpToLine,
+  LucideGauge,
+  LucideMoveHorizontal,
+  LucideTimer,
+  LucideTrendingUp,
+} from '@lucide/angular';
+
+import { RoutesService } from '@core/api';
+import { ElevationChart } from './elevation-chart';
+import { RouteMap } from './route-map';
+import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent } from './route-data';
+
+@Component({
+  selector: 'app-route-detail',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    RouterLink,
+    ElevationChart,
+    RouteMap,
+    LucideArrowLeft,
+    LucideTimer,
+    LucideMoveHorizontal,
+    LucideGauge,
+    LucideArrowUpRight,
+    LucideArrowDownRight,
+    LucideArrowUpToLine,
+    LucideArrowDownToLine,
+    LucideTrendingUp,
+  ],
+  template: `
+    <main class="page">
+      <a routerLink="/routes" class="inline-flex min-h-11 items-center gap-2 text-ink-muted hover:text-ink">
+        <svg lucideArrowLeft class="size-5" aria-hidden="true"></svg> All routes
+      </a>
+      @if (route.error()) {
+        <p class="mt-6 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">This route could not be loaded. It may have been deleted.</p>
+      }
+      @if (route.value(); as r) {
+        <div class="mt-2 flex flex-wrap items-end gap-4">
+          <h1 class="page-title flex-1 break-words">{{ r.name }}</h1>
+          <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="busy()" (click)="remove(r.id, r.name)">Delete</button>
+        </div>
+
+        <ul class="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 font-display text-2xl font-semibold tabular-nums" aria-label="Route summary">
+          <li class="rounded-md bg-ink px-2.5 py-0.5 font-sans text-sm font-semibold text-ground" title="Our rating, from distance and climbing">{{ rating() }}</li>
+          <li class="flex items-center gap-2" title="Time at the average speed">
+            <svg lucideTimer class="size-6 text-ink-muted" aria-hidden="true"></svg>
+            <span class="sr-only">Duration</span>{{ duration() }}
+          </li>
+          <li class="flex items-center gap-2">
+            <svg lucideMoveHorizontal class="size-6 text-ink-muted" aria-hidden="true"></svg>
+            <span class="sr-only">Distance</span>{{ km(r.distanceM) }}<span class="text-lg text-ink-muted">km</span>
+          </li>
+          <li>
+            <label class="flex items-center gap-2" title="Your average speed: the time follows it">
+              <svg lucideGauge class="size-6 text-ink-muted" aria-hidden="true"></svg>
+              <span class="sr-only">Average speed</span>
+              <input
+                type="number"
+                min="5"
+                max="60"
+                step="0.5"
+                inputmode="decimal"
+                class="min-h-11 w-[5.5ch] rounded-lg border border-line bg-raised px-1.5 text-center font-display tabular-nums [appearance:textfield] hover:border-ink [&::-webkit-inner-spin-button]:appearance-none"
+                [value]="speed()"
+                (change)="setSpeed(r.id, $any($event.target))"
+              />
+              <span class="text-lg text-ink-muted">km/h</span>
+            </label>
+          </li>
+          <li class="flex items-center gap-2">
+            <svg lucideArrowUpRight class="size-6 text-ink-muted" aria-hidden="true"></svg>
+            <span class="sr-only">Uphill</span>{{ metres(r.elevationGainM) }}<span class="text-lg text-ink-muted">m</span>
+          </li>
+          <li class="flex items-center gap-2">
+            <svg lucideArrowDownRight class="size-6 text-ink-muted" aria-hidden="true"></svg>
+            <span class="sr-only">Downhill</span>{{ metres(r.elevationLossM) }}<span class="text-lg text-ink-muted">m</span>
+          </li>
+        </ul>
+
+        <app-route-map class="mt-6" [points]="r.points" [cursor]="cursor()" />
+
+        <section class="mt-8" aria-labelledby="profile-title">
+          <h2 id="profile-title" class="font-display text-2xl font-semibold uppercase">Elevation</h2>
+          <dl class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            @for (s of elevationStats(); track s.label) {
+              <div class="rounded-2xl border border-line bg-surface px-4 py-3">
+                <dt class="flex items-center gap-2 text-sm text-ink-muted">
+                  @switch (s.icon) {
+                    @case ('up') { <svg lucideArrowUpRight class="size-4" aria-hidden="true"></svg> }
+                    @case ('down') { <svg lucideArrowDownRight class="size-4" aria-hidden="true"></svg> }
+                    @case ('high') { <svg lucideArrowUpToLine class="size-4" aria-hidden="true"></svg> }
+                    @case ('low') { <svg lucideArrowDownToLine class="size-4" aria-hidden="true"></svg> }
+                    @case ('steep') { <svg lucideTrendingUp class="size-4" aria-hidden="true"></svg> }
+                  }
+                  {{ s.label }}
+                </dt>
+                <dd class="font-display text-3xl font-semibold tabular-nums">{{ s.value }}<span class="ml-1 text-lg text-ink-muted">{{ s.unit }}</span></dd>
+              </div>
+            }
+          </dl>
+          <div class="mt-3 rounded-2xl border border-line bg-surface p-3 md:p-5">
+            <app-elevation-chart [points]="r.points" [speed]="speed()" [(cursor)]="cursor" />
+          </div>
+
+          <h3 class="mt-6 text-lg font-semibold">Gradients</h3>
+          <ul class="mt-2 grid gap-2">
+            @for (b of bands(); track b.label) {
+              <li class="grid grid-cols-[7.5rem_1fr_5rem] items-center gap-3">
+                <span class="flex items-center gap-2 text-ink-muted"><span class="size-3 rounded-full" [style.background]="b.color"></span>{{ b.label }}</span>
+                <span class="h-3 overflow-hidden rounded-full bg-raised">
+                  <span class="block h-full rounded-full" [style.background]="b.color" [style.width.%]="b.share"></span>
+                </span>
+                <span class="text-right tabular-nums">{{ b.km }} km</span>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    </main>
+  `,
+})
+export class RouteDetail {
+  private readonly api = inject(RoutesService);
+  private readonly router = inject(Router);
+  /** From the URL (withComponentInputBinding). */
+  readonly id = input.required<string>();
+
+  protected readonly route = rxResource({ params: () => this.id(), stream: ({ params }) => this.api.getRoute(params) });
+  protected readonly cursor = signal<number | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly km = km;
+  protected readonly metres = metres;
+
+  protected readonly rating = computed(() => {
+    const r = this.route.value();
+    return r ? difficulty(r.distanceM, r.elevationGainM) : '';
+  });
+  /** The rider's own speed for this route, if they changed it. */
+  private readonly customSpeed = signal<{ id: string; kmh: number } | null>(null);
+  /** km/h: the rider's, else the one the file plans (or our estimate). */
+  protected readonly speed = computed(() => {
+    const r = this.route.value();
+    if (!r) return 0;
+    const stored = Number(localStorage.getItem(speedKey(r.id)));
+    const custom = this.customSpeed();
+    return custom?.id === r.id ? custom.kmh : (stored > 0 ? stored : Math.round((r.distanceM / r.durationS) * 36) / 10);
+  });
+  protected readonly duration = computed(() => {
+    const r = this.route.value();
+    return r && this.speed() > 0 ? hoursMinutes(r.distanceM / (this.speed() / 3.6)) : '–';
+  });
+
+  protected readonly elevationStats = computed(() => {
+    const r = this.route.value();
+    if (!r) return [];
+    return [
+      { icon: 'up', label: 'Uphill', value: metres(r.elevationGainM), unit: 'm' },
+      { icon: 'down', label: 'Downhill', value: metres(r.elevationLossM), unit: 'm' },
+      { icon: 'high', label: 'Highest point', value: metres(r.maxElevationM), unit: 'm' },
+      { icon: 'low', label: 'Lowest point', value: metres(r.minElevationM), unit: 'm' },
+      { icon: 'steep', label: 'Steepest', value: percent(r.maxGrade), unit: '%' },
+    ];
+  });
+
+  protected readonly bands = computed(() => {
+    const r = this.route.value();
+    if (!r) return [];
+    const total = r.distanceM || 1;
+    return gradeBands(r.points).map((m, i) => ({ label: BANDS[i].label, color: BANDS[i].color, km: km(m), share: (m / total) * 100 }));
+  });
+
+  protected setSpeed(id: string, field: HTMLInputElement): void {
+    const kmh = field.valueAsNumber;
+    if (!(kmh >= 5 && kmh <= 60)) {
+      field.value = String(this.speed());
+      return;
+    }
+    localStorage.setItem(speedKey(id), String(kmh));
+    this.customSpeed.set({ id, kmh });
+  }
+
+  protected remove(id: string, name: string): void {
+    if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
+    this.busy.set(true);
+    this.api.deleteRoute(id).subscribe({
+      next: () => this.router.navigate(['/routes']),
+      error: () => this.busy.set(false),
+    });
+  }
+}
+
+const speedKey = (id: string) => `route-speed:${id}`;
