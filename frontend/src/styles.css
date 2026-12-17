@@ -81,10 +81,4 @@
   .btn-quiet {
     @apply inline-flex min-h-11 items-center rounded-full border border-line px-5 font-medium text-ink transition-colors hover:border-ink hover:bg-raised;
   }
-
-  /* Strava's brand orange; text is large and bold so white on it stays readable (≥3:1). */
-  .btn-strava {
-    @apply flex min-h-14 w-full items-center justify-center rounded-full text-xl font-bold text-white transition-[filter] hover:brightness-110;
-    background-color: #fc5200;
-  }
 }

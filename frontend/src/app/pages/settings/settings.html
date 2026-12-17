@@ -20,6 +20,6 @@
       <span class="size-16 animate-pulse rounded-full bg-raised" aria-hidden="true"></span>
       <h2 id="account-title" class="flex-1 text-ink-muted">Loading your account…</h2>
     }
-    <button type="button" class="btn-quiet" (click)="signOut()">Sign out</button>
+    <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="signingOut()" (click)="signOut()">{{ signingOut() ? 'Signing out…' : 'Sign out' }}</button>
   </section>
 </main>

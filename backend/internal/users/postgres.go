@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -74,6 +75,22 @@ func (p *Postgres) RecordLogin(ctx context.Context, u User, id Identity) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (p *Postgres) RevokeToken(ctx context.Context, jti uuid.UUID, expiresAt time.Time) error {
+	// Expired rows can go: those tokens are refused for being expired.
+	if _, err := p.db.ExecContext(ctx, `DELETE FROM revoked_tokens WHERE expires_at < NOW()`); err != nil {
+		return err
+	}
+	_, err := p.db.ExecContext(ctx,
+		`INSERT INTO revoked_tokens (jti, expires_at) VALUES ($1, $2) ON CONFLICT (jti) DO NOTHING`, jti, expiresAt)
+	return err
+}
+
+func (p *Postgres) IsTokenRevoked(ctx context.Context, jti uuid.UUID) (bool, error) {
+	var revoked bool
+	err := p.db.GetContext(ctx, &revoked, `SELECT EXISTS (SELECT 1 FROM revoked_tokens WHERE jti = $1)`, jti)
+	return revoked, err
 }
 
 func (p *Postgres) one(ctx context.Context, query string, args ...any) (User, bool, error) {

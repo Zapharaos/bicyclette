@@ -37,4 +37,8 @@ type Store interface {
 	Create(ctx context.Context, u User, id Identity) (User, error)
 	// RecordLogin refreshes the profile and the identity tokens of a returning user.
 	RecordLogin(ctx context.Context, u User, id Identity) error
+	// RevokeToken refuses the JWT with this id from now until it expires.
+	RevokeToken(ctx context.Context, jti uuid.UUID, expiresAt time.Time) error
+	// IsTokenRevoked reports whether the JWT with this id was signed out.
+	IsTokenRevoked(ctx context.Context, jti uuid.UUID) (bool, error)
 }

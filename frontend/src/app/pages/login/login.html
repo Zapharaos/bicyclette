@@ -10,7 +10,10 @@
       <p class="mt-8 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3 text-ink" role="alert">{{ text }}</p>
     }
 
-    <a [href]="stravaLogin" class="btn-strava mt-8">Connect with Strava</a>
+    <!-- Strava's official button (brand guidelines 1.1), unmodified, at its 48px height. -->
+    <a [href]="stravaLogin" class="mt-8 inline-block rounded-md">
+      <img src="strava/connect-with-strava.svg" alt="Connect with Strava" width="237" height="48" />
+    </a>
     <p class="mt-4 text-sm text-ink-muted">Your Strava account is your Bicyclette account. Rides you finish can be uploaded to it.</p>
   </div>
 </main>

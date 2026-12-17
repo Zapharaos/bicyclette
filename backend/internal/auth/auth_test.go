@@ -22,10 +22,24 @@ type memStore struct {
 	mu         sync.Mutex
 	users      map[uuid.UUID]users.User
 	identities map[string]users.Identity
+	revoked    map[uuid.UUID]bool
 }
 
 func newMemStore() *memStore {
-	return &memStore{users: map[uuid.UUID]users.User{}, identities: map[string]users.Identity{}}
+	return &memStore{users: map[uuid.UUID]users.User{}, identities: map[string]users.Identity{}, revoked: map[uuid.UUID]bool{}}
+}
+
+func (m *memStore) RevokeToken(_ context.Context, jti uuid.UUID, _ time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.revoked[jti] = true
+	return nil
+}
+
+func (m *memStore) IsTokenRevoked(_ context.Context, jti uuid.UUID) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.revoked[jti], nil
 }
 
 func (m *memStore) Get(_ context.Context, id uuid.UUID) (users.User, bool, error) {
@@ -149,11 +163,11 @@ func TestSignInCreatesUserAndHandsOffToken(t *testing.T) {
 		t.Fatalf("second exchange = %d, want 401", again.Code)
 	}
 
-	id, err := a.parseToken(resp.Token)
+	sess, err := a.parseToken(resp.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, _, _ := store.Get(context.Background(), id)
+	u, _, _ := store.Get(context.Background(), sess.userID)
 	if u.DisplayName != "Eddy Rider" {
 		t.Fatalf("user = %+v", u)
 	}
@@ -212,10 +226,10 @@ func TestMiddleware(t *testing.T) {
 	userID := uuid.New()
 	valid, _ := a.issueToken(userID)
 	none, _ := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.RegisteredClaims{
-		Subject: userID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		ID: uuid.NewString(), Subject: userID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 	}).SignedString(jwt.UnsafeAllowNoneSignatureType)
 	expired, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Subject: userID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
+		ID: uuid.NewString(), Subject: userID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
 	}).SignedString(a.signingKey)
 
 	protected := a.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -244,5 +258,30 @@ func TestMiddleware(t *testing.T) {
 				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
 			}
 		})
+	}
+}
+
+func TestSignOutRevokesTheToken(t *testing.T) {
+	a, _ := newTestAuth(t, true)
+	token, _ := a.issueToken(uuid.New())
+	other, _ := a.issueToken(uuid.New())
+
+	call := func(h http.Handler, method, path, tok string) int {
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	ok := a.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+
+	if got := call(a.Middleware(http.HandlerFunc(a.SignOut)), "POST", "/api/v1/auth/sign-out", token); got != http.StatusNoContent {
+		t.Fatalf("sign-out = %d", got)
+	}
+	if got := call(ok, "GET", "/api/v1/user/me", token); got != http.StatusUnauthorized {
+		t.Fatalf("signed-out token = %d, want 401", got)
+	}
+	if got := call(ok, "GET", "/api/v1/user/me", other); got != http.StatusOK {
+		t.Fatalf("other session = %d, want 200", got)
 	}
 }

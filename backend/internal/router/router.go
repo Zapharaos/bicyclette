@@ -62,6 +62,7 @@ func New(a *auth.Auth, store users.Store) *Router {
 		r.Group(func(r chi.Router) {
 			r.Use(a.Middleware)
 			r.Get("/user/me", handlers.GetMe(store))
+			r.Post("/auth/sign-out", a.SignOut)
 		})
 	})
 
