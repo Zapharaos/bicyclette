@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Zapharaos/bicyclette/backend/internal/admin"
 	"github.com/Zapharaos/bicyclette/backend/internal/app"
 	"github.com/Zapharaos/bicyclette/backend/internal/auth"
 	"github.com/Zapharaos/bicyclette/backend/internal/database"
@@ -56,12 +57,13 @@ func main() {
 	}
 
 	store := users.NewPostgres(db)
-	a, err := auth.New(store)
+	adminStore := admin.NewStore(db)
+	a, err := auth.New(store, adminStore)
 	if err != nil {
 		zap.L().Fatal("Cannot set up sign-in", zap.Error(err))
 	}
 
-	r := router.New(a, store)
+	r := router.New(a, store, adminStore)
 
 	srv := &http.Server{
 		Addr:    fmt.Sprintf("%s:%d", viper.GetString("server.host"), viper.GetInt("server.port")),

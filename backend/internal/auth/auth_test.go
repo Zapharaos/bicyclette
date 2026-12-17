@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -260,7 +261,7 @@ func newTestAuth(t *testing.T, override map[string]any) *testEnv {
 		viper.Set(k, v)
 	}
 	store := newMemStore()
-	a, err := New(store)
+	a, err := New(store, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -617,6 +618,73 @@ func TestSignOutRevokesTheToken(t *testing.T) {
 	}
 }
 
+// memSettings is an in-memory SettingStore.
+type memSettings map[string]string
+
+func (m memSettings) Setting(_ context.Context, key string) (string, bool, error) {
+	v, ok := m[key]
+	return v, ok, nil
+}
+
+func (m memSettings) SetSetting(_ context.Context, key, value string) error {
+	m[key] = value
+	return nil
+}
+
+// SyncRoles records the granted roles under "roles:<user id>".
+func (m memSettings) SyncRoles(_ context.Context, userID uuid.UUID, managed, granted []string) error {
+	m["roles:"+userID.String()] = strings.Join(managed, ",") + "=" + strings.Join(granted, ",")
+	return nil
+}
+
+func TestAdminSwitches(t *testing.T) {
+	e := newTestAuth(t, map[string]any{"auth.strava.sign_up": false})
+	e.a.store = memSettings{}
+	put := func(body string) int {
+		rec := httptest.NewRecorder()
+		e.a.SetSwitches(rec, httptest.NewRequest("PUT", "/", strings.NewReader(body)))
+		return rec.Code
+	}
+
+	// The config locks Strava sign-up off: the admin cannot turn it on.
+	if got := put(`{"registration":true,"stravaSignIn":true,"stravaSignUp":true}`); got != http.StatusConflict {
+		t.Fatalf("unlocking = %d, want 409", got)
+	}
+
+	// The admin turns Strava sign-in off: the button goes and the server refuses it.
+	if got := put(`{"registration":true,"stravaSignIn":false,"stravaSignUp":false}`); got != http.StatusOK {
+		t.Fatalf("save = %d", got)
+	}
+	var cfg PublicConfig
+	_ = json.NewDecoder(e.do("GET", "/auth/config", "").Body).Decode(&cfg)
+	if len(cfg.SignIn) != 1 || cfg.SignIn[0].ID != "oidc" {
+		t.Fatalf("sign in = %+v", cfg.SignIn)
+	}
+	if loc := e.signIn(t, providerStrava, "good-code"); loc.Query().Get("error") != "provider-disabled" {
+		t.Fatalf("Strava sign-in redirected to %s", loc)
+	}
+	// Linking Strava stays possible: ride upload needs it.
+	if !strings.Contains(strings.Join(cfg.Linkable, ","), "strava") {
+		t.Fatal("Strava no longer linkable")
+	}
+
+	// The admin closes sign-ups: a new SSO user is refused.
+	if got := put(`{"registration":false,"stravaSignIn":false,"stravaSignUp":false}`); got != http.StatusOK {
+		t.Fatalf("save = %d", got)
+	}
+	if loc := e.signIn(t, providerOIDC, ""); loc.Query().Get("error") != "signups-closed" {
+		t.Fatalf("SSO sign-up redirected to %s", loc)
+	}
+
+	rec := httptest.NewRecorder()
+	e.a.GetSwitches(rec, httptest.NewRequest("GET", "/", nil))
+	var got AdminSwitches
+	_ = json.NewDecoder(rec.Body).Decode(&got)
+	if got.Registration || got.StravaSignIn || !got.Locked.StravaSignUp || got.Locked.StravaSignIn || !got.StravaAvailable {
+		t.Fatalf("switches = %+v", got)
+	}
+}
+
 // passwordEnv routes the password endpoints like the router does, with one account
 // holding the password "admin".
 func passwordEnv(t *testing.T) (*Auth, http.Handler) {
@@ -680,5 +748,103 @@ func TestPasswordSignInAndChange(t *testing.T) {
 	}
 	if rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"a-long-enough-password"}`); rec.Code != http.StatusOK {
 		t.Fatalf("new password = %d", rec.Code)
+	}
+}
+
+func TestSSOSettingsFromAdminPanel(t *testing.T) {
+	e := newTestAuth(t, nil)
+	store := memSettings{}
+	e.a.store = store
+	put := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		e.a.SetSSO(rec, httptest.NewRequest("PUT", "/", strings.NewReader(body)))
+		return rec
+	}
+	for body, want := range map[string]string{
+		`{"enabled":true,"issuerUrl":""}`:   "oidc-settings-incomplete",
+		`{"iconUrl":"javascript:alert(1)"}`: "oidc-icon-url-invalid",
+		`{"roleMapping":["no-colon"]}`:      "oidc-role-mapping-invalid",
+	} {
+		if rec := put(body); rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != want {
+			t.Errorf("%s = %d %q, want 400 %s", body, rec.Code, rec.Body.String(), want)
+		}
+	}
+
+	// Saved without a secret: the configured one is kept, sealed, and never answered.
+	body := fmt.Sprintf(`{"enabled":true,"providerName":"Keycloak","iconUrl":"https://kc.test/i.png","issuerUrl":%q,
+		"clientId":"bicyclette","redirectUrl":"http://app.test/api/v1/auth/oidc/callback","requireVerifiedEmail":true,
+		"rolesClaim":"groups","adminRoles":["ops"],"roleMapping":["cyclists:admin"]}`, e.oidc.srv.URL)
+	rec := put(body)
+	var got SSOSettings
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil || rec.Code != http.StatusOK || !got.ClientSecretSet || got.ProviderName != "Keycloak" {
+		t.Fatalf("save = %d %+v %v", rec.Code, got, err)
+	}
+	if strings.Contains(store[oidcKey], "oidc-secret") || strings.Contains(rec.Body.String(), "oidc-secret") {
+		t.Fatal("client secret stored or answered in clear")
+	}
+
+	var cfg PublicConfig
+	_ = json.NewDecoder(e.do("GET", "/auth/config", "").Body).Decode(&cfg)
+	if cfg.SignIn[0].Name != "Keycloak" || cfg.SignIn[0].IconURL != "https://kc.test/i.png" {
+		t.Fatalf("login button = %+v", cfg.SignIn[0])
+	}
+
+	// Sign-in uses the saved settings (and the kept secret), and syncs the mapped roles.
+	e.oidc.claims["groups"] = []any{"cyclists"}
+	_, sess := e.token(t, e.signIn(t, providerOIDC, ""))
+	if roles := store["roles:"+sess.userID.String()]; roles != "superadmin,admin=admin" {
+		t.Fatalf("synced roles = %q", roles)
+	}
+}
+
+func TestMapRoles(t *testing.T) {
+	s := OIDCSettings{AdminRoles: []string{"ops"}, RoleMapping: []string{"a:coach", "b : coach", "c:viewer"}}
+	managed, granted := mapRoles([]string{"ops", "b"}, s)
+	if strings.Join(managed, ",") != "superadmin,coach,viewer" || strings.Join(granted, ",") != "superadmin,coach" {
+		t.Fatalf("managed %v granted %v", managed, granted)
+	}
+	if managed, _ := mapRoles([]string{"ops"}, OIDCSettings{}); managed != nil {
+		t.Fatalf("nothing configured: managed %v", managed)
+	}
+}
+
+func TestStravaAppFromAdminPanel(t *testing.T) {
+	e := newTestAuth(t, nil)
+	store := memSettings{}
+	e.a.store = store
+	put := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		e.a.SetStravaApp(rec, httptest.NewRequest("PUT", "/", strings.NewReader(body)))
+		return rec
+	}
+	if rec := put(`{"clientId":"9"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("no redirect URL = %d, want 400", rec.Code)
+	}
+
+	// Saved without a secret: the configured one is kept, sealed, and never answered.
+	rec := put(`{"clientId":"777","redirectUrl":"http://app.test/api/v1/auth/strava/callback"}`)
+	var got StravaApp
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil || rec.Code != http.StatusOK || got.ClientID != "777" || !got.ClientSecretSet {
+		t.Fatalf("save = %d %+v %v", rec.Code, got, err)
+	}
+	if strings.Contains(store[stravaKey], `"secret":"secret"`) || strings.Contains(rec.Body.String(), `"secret"`) {
+		t.Fatal("client secret stored or answered in clear")
+	}
+
+	// The sign-in redirect uses the saved app, and the whole sign-in still works.
+	target := e.do("GET", "/auth/strava/login", "").Header().Get("Location")
+	if !strings.Contains(target, "client_id=777") {
+		t.Fatalf("redirect = %s", target)
+	}
+	e.token(t, e.signIn(t, providerStrava, "good-code"))
+
+	// An empty client ID turns Strava off.
+	put(`{"clientId":""}`)
+	var cfg PublicConfig
+	_ = json.NewDecoder(e.do("GET", "/auth/config", "").Body).Decode(&cfg)
+	for _, p := range cfg.SignIn {
+		if p.ID == providerStrava {
+			t.Fatal("Strava still offered without an app")
+		}
 	}
 }

@@ -36,8 +36,8 @@ const (
 // Auth holds the sign-in configuration and the user store.
 type Auth struct {
 	users      users.Store
+	store      SettingStore // nil: the configuration alone decides
 	settings   Settings
-	strava     *oauth2.Config
 	oidc       *oidcClient
 	sealer     *sealer
 	signingKey []byte
@@ -47,8 +47,8 @@ type Auth struct {
 	tickets    *onceStore
 }
 
-// New builds Auth from the auth.* settings.
-func New(store users.Store) (*Auth, error) {
+// New builds Auth from the auth.* settings; switches saved in the admin panel (settings) apply on top.
+func New(store users.Store, settings SettingStore) (*Auth, error) {
 	s, err := newSealer(viper.GetString("auth.token_encryption_key"))
 	if err != nil {
 		return nil, err
@@ -59,8 +59,8 @@ func New(store users.Store) (*Auth, error) {
 	}
 	return &Auth{
 		users:      store,
+		store:      settings,
 		settings:   SettingsFromConfig(),
-		strava:     newStravaConfig(),
 		oidc:       &oidcClient{},
 		sealer:     s,
 		signingKey: []byte(signingKey),
@@ -100,7 +100,7 @@ type externalAccount struct {
 //	@Router			/api/v1/auth/{provider}/login [get]
 func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
-	if !a.settings.signInEnabled(provider) {
+	if s, err := a.current(r.Context()); err != nil || !s.signInEnabled(provider) {
 		a.toLogin(w, r, "provider-disabled")
 		return
 	}
@@ -131,7 +131,12 @@ type LinkResponse struct {
 //	@Router		/api/v1/auth/{provider}/link [post]
 func (a *Auth) Link(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
-	if !a.settings.linkable(provider) {
+	settings, err := a.current(r.Context())
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if !settings.linkable(provider) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -150,16 +155,20 @@ func (a *Auth) startFlow(ctx context.Context, fs flowState) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	settings, err := a.current(ctx)
+	if err != nil {
+		return "", err
+	}
 	var target string
 	switch fs.Provider {
 	case providerStrava:
-		target = a.strava.AuthCodeURL(state, oauth2.SetAuthURLParam("approval_prompt", "auto"))
+		target = stravaConfig(settings.Strava).AuthCodeURL(state, oauth2.SetAuthURLParam("approval_prompt", "auto"))
 	case providerOIDC:
 		if fs.Nonce, err = randomToken(); err != nil {
 			return "", err
 		}
 		fs.Verifier = oauth2.GenerateVerifier()
-		if target, err = a.oidc.authURL(ctx, a.settings.OIDC, state, fs.Nonce, fs.Verifier); err != nil {
+		if target, err = a.oidc.authURL(ctx, settings.OIDC, state, fs.Nonce, fs.Verifier); err != nil {
 			return "", err
 		}
 	default:
@@ -208,12 +217,14 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var account externalAccount
-	var err error
-	switch provider {
-	case providerStrava:
-		account, err = a.stravaAccount(r.Context(), q.Get("code"), q.Get("scope"))
-	case providerOIDC:
-		account, err = a.oidc.account(r.Context(), a.settings.OIDC, q.Get("code"), fs)
+	current, err := a.current(r.Context())
+	if err == nil {
+		switch provider {
+		case providerStrava:
+			account, err = a.stravaAccount(r.Context(), current.Strava, q.Get("code"), q.Get("scope"))
+		case providerOIDC:
+			account, err = a.oidc.account(r.Context(), current.OIDC, q.Get("code"), fs)
+		}
 	}
 	if err != nil {
 		var reason reasonError
@@ -234,14 +245,26 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !a.settings.signInEnabled(provider) {
+	settings, err := a.current(r.Context())
+	if err != nil {
+		fail("failed", err)
+		return
+	}
+	if !settings.signInEnabled(provider) {
 		fail("provider-disabled", nil)
 		return
 	}
-	user, reason, err := a.resolve(r.Context(), account)
+	user, reason, err := a.resolve(r.Context(), settings, account)
 	if reason != "" || err != nil {
 		fail(reason, err)
 		return
+	}
+	// The provider is the source of truth for the roles it maps.
+	if managed, granted := mapRoles(account.roles, settings.OIDC); provider == providerOIDC && len(managed) > 0 && a.store != nil {
+		if err := a.store.SyncRoles(r.Context(), user.ID, managed, granted); err != nil {
+			// e.g. it would remove the last superadmin: keep the roles as they are
+			zap.L().Warn("SSO role sync", zap.String("user", user.ID.String()), zap.Error(err))
+		}
 	}
 
 	jwtToken, err := a.issueToken(user.ID)
@@ -261,7 +284,7 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 // resolve finds the rider for an external account: already linked, else the
 // account with the same verified email (now linked), else a new account when
 // sign-ups are open for this provider.
-func (a *Auth) resolve(ctx context.Context, acc externalAccount) (users.User, string, error) {
+func (a *Auth) resolve(ctx context.Context, settings Settings, acc externalAccount) (users.User, string, error) {
 	user, found, err := a.users.FindByIdentity(ctx, acc.identity.Provider, acc.identity.Subject)
 	if err != nil {
 		return users.User{}, "failed", err
@@ -286,7 +309,7 @@ func (a *Auth) resolve(ctx context.Context, acc externalAccount) (users.User, st
 		}
 	}
 
-	if !a.settings.signUpEnabled(acc.identity.Provider) {
+	if !settings.signUpEnabled(acc.identity.Provider) {
 		return users.User{}, "signups-closed", nil
 	}
 	if !acc.emailVerified {
@@ -374,6 +397,12 @@ func (a *Auth) Exchange(w http.ResponseWriter, r *http.Request) {
 func (a *Auth) Unlink(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
 	userID, _ := UserID(r.Context())
+	settings, err := a.current(r.Context())
+	if err != nil {
+		zap.L().Error("Unlink: settings", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	ids, err := a.users.Identities(r.Context(), userID)
 	if err != nil {
 		zap.L().Error("Unlink: identities", zap.Error(err))
@@ -384,7 +413,7 @@ func (a *Auth) Unlink(w http.ResponseWriter, r *http.Request) {
 	for _, id := range ids {
 		if id.Provider == provider {
 			linked = true
-		} else if a.settings.signInEnabled(id.Provider) {
+		} else if settings.signInEnabled(id.Provider) {
 			remaining = true
 		}
 	}

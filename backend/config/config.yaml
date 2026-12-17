@@ -114,6 +114,8 @@ auth:
   # Default value: "dev-token-key-CHANGE-THIS-IN-PRODUCTION"
   token_encryption_key: "dev-token-key-CHANGE-THIS-IN-PRODUCTION"
 
+  # registration.enabled, strava.sign_in and strava.sign_up can also be switched in the
+  # admin panel. A switch set to false here stays off: the panel cannot turn it on.
   registration:
     # Let people without an account create one when they first sign in.
     # When false, only existing riders can sign in (and link providers).
@@ -149,6 +151,14 @@ auth:
     roles_claim: ""
     # Only people with one of these provider roles may sign in. Default value: [] (anyone)
     allowed_roles: []
+    # Provider roles that make the person superadmin, synchronized at each sign-in.
+    # Default value: [] (superadmin is not managed by the provider)
+    admin_roles: []
+    # "provider role:Bicyclette role" lines, synchronized at each sign-in: the provider
+    # decides who has each Bicyclette role listed here. Default value: []
+    role_mapping: []
+    # The admin panel (Admin > Single sign-on) can replace all of auth.oidc; once saved
+    # there, these keys are no longer read.
 
   # Sign in with Strava. Create an API application at https://www.strava.com/settings/api
   # with "Authorization Callback Domain" set to the host of redirect_url.

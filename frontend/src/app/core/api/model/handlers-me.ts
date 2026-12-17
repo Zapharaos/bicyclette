@@ -21,6 +21,7 @@ export interface HandlersMe {
     hasPassword: boolean;
     id: string;
     identities: Array<UsersIdentity>;
+    permissions: Array<string>;
     username?: string;
 }
 
