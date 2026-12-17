@@ -5,10 +5,13 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Zapharaos/bicyclette/backend/internal/auth"
 	"github.com/Zapharaos/bicyclette/backend/internal/handlers"
+	"github.com/Zapharaos/bicyclette/backend/internal/users"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
+	"github.com/go-chi/httprate"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 )
@@ -17,7 +20,7 @@ type Router struct {
 	Router *chi.Mux
 }
 
-func New() *Router {
+func New(a *auth.Auth, store users.Store) *Router {
 	r := chi.NewRouter()
 
 	// A good base middleware stack
@@ -46,6 +49,23 @@ func New() *Router {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/health", handlers.GetHealth)
+
+		// Sign-in. Rate-limited per IP: each call starts or finishes an OAuth round trip.
+		r.Route("/auth", func(r chi.Router) {
+			r.Use(httprate.LimitByIP(30, time.Minute))
+			r.Get("/strava/login", a.StravaLogin)
+			r.Get("/strava/callback", a.StravaCallback)
+			r.Post("/exchange", a.Exchange)
+			r.Post("/password/login", a.PasswordLogin)
+		})
+
+		// Signed-in rider only.
+		r.Group(func(r chi.Router) {
+			r.Use(a.Middleware)
+			r.Get("/user/me", handlers.GetMe(store))
+			r.Post("/auth/sign-out", a.SignOut)
+			r.Put("/user/password", a.ChangePassword)
+		})
 	})
 
 	return &Router{Router: r}

@@ -8,8 +8,6 @@ on:
       - "backend/**"
       - ".github/workflows/backend.yml"
   pull_request:
-    branches:
-      - main
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
@@ -19,14 +17,25 @@ permissions:
 
 jobs:
 
-  test:
+  check:
+    name: Build and test
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: backend
 
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout cannot fetch from a SHA-256 repository (it sets up a SHA-1 one), so check out by hand.
+      - name: Checkout
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -41,6 +50,12 @@ jobs:
 
       - name: Vet
         run: go vet ./...
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16
+          working-directory: backend
 
       - name: Test
         run: go test ./... -race -shuffle=on

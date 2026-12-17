@@ -8,12 +8,29 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/app"
+	"github.com/Zapharaos/bicyclette/backend/internal/auth"
+	"github.com/Zapharaos/bicyclette/backend/internal/database"
 	"github.com/Zapharaos/bicyclette/backend/internal/router"
+	"github.com/Zapharaos/bicyclette/backend/internal/users"
+	"github.com/Zapharaos/bicyclette/backend/migrations"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 )
+
+// Swagger: `make swagger-init` writes docs/swagger.yaml from these annotations and the
+// handlers' ones; `make swagger-gen` turns it into the Angular client (frontend/src/app/core/api).
+//
+//	@title						Bicyclette API
+//	@version					1.0
+//	@description				Indoor cycling: riders, routes, rides.
+//	@BasePath					/
+//	@securityDefinitions.apikey	Bearer
+//	@in							header
+//	@name						Authorization
+//	@description				"Bearer <JWT>", from /api/v1/auth/exchange or /api/v1/auth/password/login.
 
 var (
 	// Version is the binary version + build number
@@ -26,11 +43,31 @@ func main() {
 	app.Init(Version, BuildDate)
 	defer app.RecoverPanic()
 
-	r := router.New()
+	// shortcut: no reconnect loop like purch's health monitor; the process exits and Docker restarts it. Add one if Postgres restarts on its own become common.
+	db, err := database.OpenPostgres()
+	if err != nil {
+		zap.L().Fatal("Cannot connect to Postgres", zap.Error(err))
+	}
+	defer db.Close()
+	if viper.GetBool("postgres.migrate_on_startup") {
+		if err := migrations.Migrate(db.DB); err != nil {
+			zap.L().Fatal("Cannot migrate the database", zap.Error(err))
+		}
+	}
+
+	store := users.NewPostgres(db)
+	a, err := auth.New(store)
+	if err != nil {
+		zap.L().Fatal("Cannot set up sign-in", zap.Error(err))
+	}
+
+	r := router.New(a, store)
 
 	srv := &http.Server{
 		Addr:    fmt.Sprintf("%s:%d", viper.GetString("server.host"), viper.GetInt("server.port")),
 		Handler: r.Router,
+		// Slow clients must not hold connections open forever (Slowloris).
+		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	done := make(chan os.Signal, 1)

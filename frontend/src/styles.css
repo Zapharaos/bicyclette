@@ -76,3 +76,9 @@
     }
   }
 }
+
+@layer components {
+  .btn-quiet {
+    @apply inline-flex min-h-11 items-center rounded-full border border-line px-5 font-medium text-ink transition-colors hover:border-ink hover:bg-raised;
+  }
+}

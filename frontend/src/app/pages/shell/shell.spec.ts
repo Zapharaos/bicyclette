@@ -1,3 +1,4 @@
+import { BASE_PATH } from '@core/api';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -9,7 +10,7 @@ describe('Shell', () => {
   function render() {
     TestBed.configureTestingModule({
       imports: [Shell],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }],
     });
     const fixture = TestBed.createComponent(Shell);
     TestBed.tick(); // not whenStable: it would wait on the health request the test answers itself

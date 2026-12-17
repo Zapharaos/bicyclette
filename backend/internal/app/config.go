@@ -1,8 +1,10 @@
 package app
 
 import (
+	"errors"
 	"log"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/spf13/viper"
@@ -14,6 +16,69 @@ const (
 	configName = "config"
 	envPrefix  = "BICYCLETTE"
 )
+
+// devDefaults maps each signing/encryption secret to its insecure placeholder value.
+var devDefaults = map[string]string{ //nolint:gosec // known placeholders, refused in production
+	"auth.jwt_signing_key":      "dev-auth-key-CHANGE-THIS-IN-PRODUCTION",
+	"auth.token_encryption_key": "dev-token-key-CHANGE-THIS-IN-PRODUCTION",
+}
+
+// requiredKeys must be set in production; minLengthKeys must also be long enough.
+var (
+	requiredKeys  = []string{"auth.strava.client_id", "auth.strava.client_secret"}
+	minLengthKeys = map[string]int{"auth.jwt_signing_key": 32, "auth.token_encryption_key": 32, "postgres.password": 12}
+)
+
+// isProductionEnv reports whether the app runs in production. APP_ENV=prod is the
+// canonical signal (it selects config.prod.yaml), so a missing prod file cannot
+// silently downgrade to dev secrets.
+func isProductionEnv() bool {
+	return os.Getenv("APP_ENV") == "prod" || viper.GetString("app.env") == "production"
+}
+
+// insecureProductionSettings returns the config keys whose value is unsafe in production.
+func insecureProductionSettings() []string {
+	var keys []string
+	for key, placeholder := range devDefaults {
+		if v := viper.GetString(key); v == "" || v == placeholder {
+			keys = append(keys, key)
+		}
+	}
+	for _, key := range requiredKeys {
+		if viper.GetString(key) == "" {
+			keys = append(keys, key)
+		}
+	}
+	for key, min := range minLengthKeys {
+		if len(viper.GetString(key)) < min && !contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// validateSecrets fatals in production on any weak or missing secret, and only warns in development.
+func validateSecrets() {
+	keys := insecureProductionSettings()
+	if len(keys) == 0 {
+		return
+	}
+	if isProductionEnv() {
+		zap.L().Fatal("Insecure or missing setting in production mode: set a strong value via the matching BICYCLETTE_ environment variable",
+			zap.Strings("config_keys", keys))
+	}
+	zap.L().Warn("Development settings in use: INSECURE for production", zap.Strings("config_keys", keys))
+}
 
 // initializeConfig initialize viper configuration
 func initializeConfig() {
@@ -34,7 +99,7 @@ func initializeConfig() {
 
 		// Merge production config (non-fatal if not found)
 		if err := viper.MergeInConfig(); err != nil {
-			if _, ok := err.(viper.ConfigFileNotFoundError); ok {
+			if errors.As(err, new(viper.ConfigFileNotFoundError)) {
 				log.Printf("Production config file %s.yaml not found, using base config only", envConfigName)
 			} else {
 				log.Printf("Error reading production config %s.yaml: %s", envConfigName, err)
@@ -43,7 +108,7 @@ func initializeConfig() {
 			log.Printf("Loaded production config: %s.yaml", envConfigName)
 		}
 	} else {
-		log.Printf("Using default config.yaml (APP_ENV=%s)", env)
+		log.Printf("Using default config.yaml (APP_ENV=%q)", env) //nolint:gosec // the operator sets APP_ENV, not a client
 	}
 
 	// Environment variables override nested keys: logger.production → BICYCLETTE_LOGGER_PRODUCTION
@@ -51,6 +116,8 @@ func initializeConfig() {
 	viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	viper.AutomaticEnv()
 	bindEnvs(viper.AllSettings())
+
+	validateSecrets()
 }
 
 // bindEnvs recursively binds each configuration key to its corresponding environment variable
