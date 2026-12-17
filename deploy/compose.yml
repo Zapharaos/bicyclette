@@ -1,12 +1,12 @@
-# Runs Bicyclette from the published images: cp .env.example .env, fill it in, then
-#   docker compose up -d
+# Builds and runs Bicyclette from this checkout: cp .env.example .env, fill it in, then
+#   docker compose up --build -d
 # The app is on http://localhost:${PORT:-8080}. Put your HTTPS reverse proxy in front of it.
-# TAG picks the images: latest (main), pr-<number> (a pull request) or sha-<commit>.
 
 services:
 
   frontend:
-    image: ghcr.io/zapharaos/bicyclette-frontend:${TAG:-latest}
+    build: ../frontend
+    image: bicyclette-frontend
     restart: unless-stopped
     ports:
       - "${PORT:-8080}:80"
@@ -14,7 +14,8 @@ services:
       - backend
 
   backend:
-    image: ghcr.io/zapharaos/bicyclette-backend:${TAG:-latest}
+    build: ../backend
+    image: bicyclette-backend
     restart: unless-stopped
     env_file: .env
     environment:
