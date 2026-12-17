@@ -3,6 +3,7 @@ package routes
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,7 +102,7 @@ func TestStravaUpload(t *testing.T) {
 	}))
 	defer dup.Close()
 	viper.Set("auth.strava.api_url", dup.URL)
-	if _, err := stravaUpload(context.Background(), "tok", "Col", "ext", nil); err != errStravaDuplicate {
+	if _, err := stravaUpload(context.Background(), "tok", "Col", "ext", nil); !errors.Is(err, errStravaDuplicate) {
 		t.Errorf("duplicate: err = %v", err)
 	}
 }

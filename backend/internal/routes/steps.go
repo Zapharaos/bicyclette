@@ -27,17 +27,22 @@ type Step struct {
 
 func (s Samples) steps() []Step {
 	steps := []Step{}
-	first := 0
+	var begin []float64 // first sample of the step being read
+	count := 0
 	for i, smp := range s {
+		if begin == nil {
+			begin, count = smp, 0
+		}
+		count++
 		if i+1 < len(s) && s[i+1][8] == smp[8] {
 			continue
 		}
-		st := Step{N: int(smp[8]), Start: unix(s[first][0]), End: unix(smp[0]), DistanceM: smp[4] - s[first][4], MovingS: float64(i - first + 1)}
+		st := Step{N: int(smp[8]), Start: unix(begin[0]), End: unix(smp[0]), DistanceM: smp[4] - begin[4], MovingS: float64(count)}
 		if len(steps) > 0 {
-			st.PauseBeforeS = s[first][0] - float64(steps[len(steps)-1].End.Unix())
+			st.PauseBeforeS = begin[0] - float64(steps[len(steps)-1].End.Unix())
 		}
 		steps = append(steps, st)
-		first = i + 1
+		begin = nil
 	}
 	return steps
 }
