@@ -18,10 +18,6 @@ export interface UsersUser {
      */
     hasPassword: boolean;
     id: string;
-    /**
-     * MustChangePassword: the password is a known default and must be replaced first.
-     */
-    mustChangePassword: boolean;
     username?: string;
 }
 

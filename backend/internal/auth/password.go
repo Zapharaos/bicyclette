@@ -24,11 +24,6 @@ type PasswordLoginRequest struct {
 	Password string `json:"password" validate:"required"`
 }
 
-type TokenResponse struct {
-	Token              string `json:"token" validate:"required"`
-	MustChangePassword bool   `json:"mustChangePassword" validate:"required"`
-}
-
 // PasswordLogin signs in with username and password. There is no redirect to a provider, so
 // the JWT comes straight back. Brute force is slowed by bcrypt and the /auth rate limit.
 //
@@ -38,7 +33,7 @@ type TokenResponse struct {
 //	@Accept		json
 //	@Produce	json
 //	@Param		request	body		PasswordLoginRequest	true	"Credentials"
-//	@Success	200		{object}	TokenResponse
+//	@Success	200		{object}	ExchangeResponse
 //	@Failure	400		"Missing username or password"
 //	@Failure	401		{string}	string	"invalid-credentials"
 //	@Failure	429		"Too many attempts"
@@ -62,12 +57,12 @@ func (a *Auth) PasswordLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid-credentials", http.StatusUnauthorized)
 		return
 	}
-	token, err := a.issueToken(user.ID, user.MustChangePassword)
+	token, err := a.issueToken(user.ID)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, TokenResponse{Token: token, MustChangePassword: user.MustChangePassword})
+	writeJSON(w, ExchangeResponse{Token: token})
 }
 
 type PasswordChangeRequest struct {
@@ -75,18 +70,15 @@ type PasswordChangeRequest struct {
 	New     string `json:"new" validate:"required"`
 }
 
-// ChangePassword replaces the signed-in rider's password. The token used is revoked and a
-// new one returned, so a session opened with the default password does not outlive it.
+// ChangePassword replaces the signed-in rider's password.
 //
 //	@Id				ChangePassword
 //	@Summary		Change the password
-//	@Description	Revokes the token used and returns a new one.
 //	@Tags			User
 //	@Accept			json
-//	@Produce		json
 //	@Security		Bearer
 //	@Param			request	body		PasswordChangeRequest	true	"Current and new password"
-//	@Success		200		{object}	TokenResponse
+//	@Success		204
 //	@Failure		400		{string}	string	"password-too-weak"
 //	@Failure		401		{string}	string	"invalid-credentials"
 //	@Failure		409		{string}	string	"no-password"
@@ -97,8 +89,8 @@ func (a *Auth) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	s := r.Context().Value(ctxKey{}).(session)
-	hash, err := a.users.PasswordHash(r.Context(), s.userID)
+	userID, _ := UserID(r.Context())
+	hash, err := a.users.PasswordHash(r.Context(), userID)
 	if err != nil {
 		zap.L().Error("ChangePassword", zap.Error(err))
 		w.WriteHeader(http.StatusInternalServerError)
@@ -122,18 +114,10 @@ func (a *Auth) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	if err := a.users.SetPassword(r.Context(), s.userID, newHash); err != nil {
+	if err := a.users.SetPassword(r.Context(), userID, newHash); err != nil {
 		zap.L().Error("ChangePassword: store", zap.Error(err))
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	if err := a.users.RevokeToken(r.Context(), s.jti, s.expiresAt); err != nil {
-		zap.L().Error("ChangePassword: revoke", zap.Error(err))
-	}
-	token, err := a.issueToken(s.userID, false)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, TokenResponse{Token: token})
+	w.WriteHeader(http.StatusNoContent)
 }

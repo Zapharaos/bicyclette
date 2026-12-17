@@ -1,5 +1,6 @@
 .gitignore
 README.md
+api.base.service.ts
 api.module.ts
 api/api.ts
 api/auth.service.ts
@@ -13,8 +14,9 @@ model/auth-exchange-request.ts
 model/auth-exchange-response.ts
 model/auth-password-change-request.ts
 model/auth-password-login-request.ts
-model/auth-token-response.ts
 model/models.ts
 model/users-user.ts
 param.ts
+provide-api.ts
+query.params.ts
 variables.ts

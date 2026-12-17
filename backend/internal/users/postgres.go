@@ -21,7 +21,7 @@ func NewPostgres(db *sqlx.DB) *Postgres {
 }
 
 const userColumns = `u.id, u.display_name, u.avatar_url, u.username,
-	u.password_hash IS NOT NULL AS has_password, u.must_change_password, u.created_at`
+	u.password_hash IS NOT NULL AS has_password, u.created_at`
 
 func (p *Postgres) Get(ctx context.Context, id uuid.UUID) (User, bool, error) {
 	return p.one(ctx, `SELECT `+userColumns+` FROM users u WHERE u.id = $1`, id)
@@ -98,7 +98,7 @@ func (p *Postgres) PasswordHash(ctx context.Context, id uuid.UUID) ([]byte, erro
 }
 
 func (p *Postgres) SetPassword(ctx context.Context, id uuid.UUID, hash []byte) error {
-	_, err := p.db.ExecContext(ctx, `UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1`, id, string(hash))
+	_, err := p.db.ExecContext(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, id, string(hash))
 	return err
 }
 

@@ -147,7 +147,7 @@ func (a *Auth) StravaCallback(w http.ResponseWriter, r *http.Request) {
 		zap.L().Info("New rider signed up", zap.String("user", user.ID.String()))
 	}
 
-	jwtToken, err := a.issueToken(user.ID, user.MustChangePassword)
+	jwtToken, err := a.issueToken(user.ID)
 	if err != nil {
 		a.toLogin(w, r, "failed")
 		return
