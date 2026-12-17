@@ -12,6 +12,14 @@
 export interface RoutesSummary { 
     createdAt: string;
     distanceM: number;
+    /**
+     * DurationEstimated is true when the file had no times and DurationS is our estimate.
+     */
+    durationEstimated: boolean;
+    /**
+     * DurationS is the time the file plans (Komoot writes one per point), else an estimate.
+     */
+    durationS: number;
     elevationGainM: number;
     elevationLossM: number;
     id: string;

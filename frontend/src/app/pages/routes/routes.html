@@ -22,6 +22,7 @@
             <a [routerLink]="['/routes', r.id]" class="block rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-ink hover:bg-raised">
               <h2 class="truncate text-lg font-semibold">{{ r.name }}</h2>
               <p class="mt-2 flex flex-wrap gap-x-5 font-display text-xl tabular-nums">
+                <span>{{ hoursMinutes(r.durationS) }} <span class="text-base text-ink-muted">h</span></span>
                 <span>{{ km(r.distanceM) }} <span class="text-base text-ink-muted">km</span></span>
                 <span>{{ metres(r.elevationGainM) }} <span class="text-base text-ink-muted">m up</span></span>
                 <span>{{ percent(r.maxGrade) }} <span class="text-base text-ink-muted">% max</span></span>

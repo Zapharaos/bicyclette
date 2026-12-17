@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 // 0.001° of latitude is about 111.2 m.
@@ -20,7 +21,7 @@ const track = `<?xml version="1.0"?>
 </gpx>`
 
 func TestParseGPX(t *testing.T) {
-	name, points, err := ParseGPX(strings.NewReader(track))
+	name, points, duration, err := ParseGPX(strings.NewReader(track))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,8 +31,14 @@ func TestParseGPX(t *testing.T) {
 	if d := points[3].Dist; math.Abs(d-333.6) > 1 {
 		t.Fatalf("distance %.1f m, want about 333.6", d)
 	}
-	s := ComputeStats(points)
-	// 100 → 101 stays under the 3 m threshold, then 101 → 110 counts from 100.
+	if duration != 0 {
+		t.Fatalf("duration %v from a file without times", duration)
+	}
+	s := ComputeStats(points, duration)
+	if !s.DurationEstimated || s.DurationS != EstimateDuration(s.DistanceM, 10) {
+		t.Fatalf("estimate %+v", s)
+	}
+	// 100 → 101 → 110 up, 110 → 105 down.
 	if s.ElevationGainM != 10 || s.ElevationLossM != 5 || s.MinElevationM != 100 || s.MaxElevationM != 110 {
 		t.Fatalf("stats %+v", s)
 	}
@@ -42,13 +49,27 @@ func TestParseGPX(t *testing.T) {
 
 func TestParseGPXRouteOnlyAndEmpty(t *testing.T) {
 	rte := `<gpx><rte><name>Plan</name><rtept lat="1" lon="1"><ele>0</ele></rtept><rtept lat="1.001" lon="1"><ele>0</ele></rtept></rte></gpx>`
-	if name, pts, err := ParseGPX(strings.NewReader(rte)); err != nil || name != "Plan" || len(pts) != 2 {
+	if name, pts, _, err := ParseGPX(strings.NewReader(rte)); err != nil || name != "Plan" || len(pts) != 2 {
 		t.Fatalf("%q %d %v", name, len(pts), err)
 	}
-	if _, _, err := ParseGPX(strings.NewReader(`<gpx><trk><trkseg/></trk></gpx>`)); !errors.Is(err, ErrNoTrack) {
+	if _, _, _, err := ParseGPX(strings.NewReader(`<gpx><trk><trkseg/></trk></gpx>`)); !errors.Is(err, ErrNoTrack) {
 		t.Fatalf("want ErrNoTrack, got %v", err)
 	}
-	if _, _, err := ParseGPX(strings.NewReader(`not xml`)); err == nil {
+	if _, _, _, err := ParseGPX(strings.NewReader(`not xml`)); err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+func TestParseGPXPlannedTime(t *testing.T) {
+	timed := `<gpx><trk><trkseg>
+		<trkpt lat="1" lon="1"><ele>0</ele><time>2026-04-16T17:28:15Z</time></trkpt>
+		<trkpt lat="1.001" lon="1"><ele>0</ele><time>2026-04-16T22:25:33Z</time></trkpt>
+	</trkseg></trk></gpx>`
+	_, pts, duration, err := ParseGPX(strings.NewReader(timed))
+	if err != nil || duration != 4*time.Hour+57*time.Minute+18*time.Second {
+		t.Fatalf("%v %v", duration, err)
+	}
+	if s := ComputeStats(pts, duration); s.DurationEstimated || s.DurationS != duration.Seconds() {
+		t.Fatalf("%+v", s)
 	}
 }

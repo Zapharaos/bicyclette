@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"time"
 )
 
 // Point is one track point. Dist is metres from the start of the route.
@@ -26,15 +27,20 @@ type Stats struct {
 	MaxElevationM  float64 `db:"max_elevation_m" json:"maxElevationM" validate:"required"`
 	// MaxGrade is the steepest percent grade over any 100 m stretch.
 	MaxGrade float64 `db:"max_grade" json:"maxGrade" validate:"required"`
+	// DurationS is the time the file plans (Komoot writes one per point), else an estimate.
+	DurationS float64 `db:"duration_s" json:"durationS" validate:"required"`
+	// DurationEstimated is true when the file had no times and DurationS is our estimate.
+	DurationEstimated bool `db:"duration_estimated" json:"durationEstimated" validate:"required"`
 }
 
 // ErrNoTrack means the file held fewer than two points with an elevation.
 var ErrNoTrack = errors.New("no track in the GPX file")
 
 type gpxPoint struct {
-	Lat float64  `xml:"lat,attr"`
-	Lon float64  `xml:"lon,attr"`
-	Ele *float64 `xml:"ele"`
+	Lat  float64    `xml:"lat,attr"`
+	Lon  float64    `xml:"lon,attr"`
+	Ele  *float64   `xml:"ele"`
+	Time *time.Time `xml:"time"`
 }
 
 type gpxFile struct {
@@ -55,10 +61,10 @@ type gpxFile struct {
 
 // ParseGPX reads the tracks (or, failing that, the planned routes) of a GPX file as one line.
 // Points without an elevation are skipped: the trainer needs the slope.
-func ParseGPX(r io.Reader) (name string, points []Point, err error) {
+func ParseGPX(r io.Reader) (name string, points []Point, duration time.Duration, err error) {
 	var f gpxFile
 	if err := xml.NewDecoder(r).Decode(&f); err != nil {
-		return "", nil, err
+		return "", nil, 0, err
 	}
 	var raw []gpxPoint
 	name = f.Metadata.Name
@@ -78,7 +84,14 @@ func ParseGPX(r io.Reader) (name string, points []Point, err error) {
 			raw = append(raw, rt.Points...)
 		}
 	}
+	var first, last *time.Time
 	for _, p := range raw {
+		if p.Time != nil {
+			if first == nil {
+				first = p.Time
+			}
+			last = p.Time
+		}
 		if p.Ele == nil || p.Lat < -90 || p.Lat > 90 || p.Lon < -180 || p.Lon > 180 {
 			continue
 		}
@@ -89,16 +102,20 @@ func ParseGPX(r io.Reader) (name string, points []Point, err error) {
 		points = append(points, pt)
 	}
 	if len(points) < 2 {
-		return "", nil, ErrNoTrack
+		return "", nil, 0, ErrNoTrack
 	}
-	return strings.TrimSpace(name), points, nil
+	if first != nil {
+		duration = last.Sub(*first)
+	}
+	return strings.TrimSpace(name), points, max(duration, 0), nil
 }
 
-// ComputeStats sums up points (at least one).
-func ComputeStats(points []Point) Stats {
+// ComputeStats sums up points (at least one). duration is the file's own, 0 when it had none.
+func ComputeStats(points []Point, duration time.Duration) Stats {
 	s := Stats{DistanceM: points[len(points)-1].Dist, MinElevationM: points[0].Ele, MaxElevationM: points[0].Ele}
-	// GPS elevation jitters: count a climb or descent only once it passes 3 m, or noise adds up to hundreds of metres.
-	const hysteresis = 3.0
+	// Elevation jitters: count a climb or descent only once it passes 1 m. Planner files (Komoot) are already
+	// smooth, and more than 1 m drops real climbing there (their 620 m route reads 475 m at 3 m, 527 m at 1 m).
+	const hysteresis = 1.0
 	ref := points[0].Ele
 	start := 0
 	for i, p := range points {
@@ -119,7 +136,17 @@ func ComputeStats(points []Point) Stats {
 			s.MaxGrade = math.Max(s.MaxGrade, (p.Ele-points[start].Ele)/run*100)
 		}
 	}
+	s.DurationS = duration.Seconds()
+	if s.DurationS <= 0 {
+		s.DurationS, s.DurationEstimated = EstimateDuration(s.DistanceM, s.ElevationGainM), true
+	}
 	return s
+}
+
+// EstimateDuration is a touring pace: 20 km/h on the flat plus an hour per 600 m climbed.
+// Close to Komoot's own times for a fit touring cyclist (81 km, 620 m: 5 h 6 against its 4 h 57).
+func EstimateDuration(distanceM, gainM float64) float64 {
+	return distanceM/20000*3600 + gainM/600*3600
 }
 
 func haversine(a, b Point) float64 {

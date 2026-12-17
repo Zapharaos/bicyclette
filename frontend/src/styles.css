@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import 'leaflet/dist/leaflet.css';
 
 /*
  * Ridden indoors, glanced at from a metre or two away, often in a dim room:

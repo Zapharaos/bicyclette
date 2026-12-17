@@ -3,7 +3,7 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 
 import { RoutesService } from '@core/api';
-import { explainImport, km, metres, percent } from './route-data';
+import { explainImport, hoursMinutes, km, metres, percent } from './route-data';
 
 @Component({
   selector: 'app-routes',
@@ -20,6 +20,7 @@ export class RoutesPage {
   protected readonly km = km;
   protected readonly metres = metres;
   protected readonly percent = percent;
+  protected readonly hoursMinutes = hoursMinutes;
 
   /** Imports the files one after the other, so the first bad one stops the rest and says which it was. */
   protected async import(input: HTMLInputElement): Promise<void> {

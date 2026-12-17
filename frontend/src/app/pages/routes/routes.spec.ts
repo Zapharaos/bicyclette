@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 
 import { BASE_PATH } from '@core/api';
-import { gradeAt, gradeBands, indexAt, Point } from './route-data';
+import { difficulty, gradeAt, gradeBands, hoursMinutes, indexAt, Point } from './route-data';
 import { RoutesPage } from './routes';
 
 // 1 km, climbing 50 m over the second half.
@@ -22,7 +22,14 @@ describe('route data', () => {
     expect(gradeAt(points, 2)).toBeCloseTo(0);
     const bands = gradeBands(points);
     // The 100 m smoothing window eases into the climb over one segment.
-    expect(bands.map((b) => b.metres)).toEqual([0, 400, 0, 100, 500, 0]);
+    expect(bands).toEqual([0, 400, 0, 100, 500, 0]);
+  });
+
+  it('formats the duration and rates the route', () => {
+    expect(hoursMinutes(4 * 3600 + 57 * 60 + 18)).toBe('4:57');
+    expect(hoursMinutes(59 * 60 + 40)).toBe('1:00');
+    expect(difficulty(81100, 620)).toBe('Hard');
+    expect(difficulty(30000, 100)).toBe('Easy');
   });
 });
 
@@ -40,7 +47,7 @@ describe('RoutesPage', () => {
   it('lists the routes', async () => {
     const { fixture, http, el } = setup();
     http.expectOne('/api/v1/routes').flush([
-      { id: 'r1', name: 'Col du Galibier', createdAt: '', distanceM: 34800, elevationGainM: 1245, elevationLossM: 10, minElevationM: 1400, maxElevationM: 2642, maxGrade: 10.1 },
+      { id: 'r1', name: 'Col du Galibier', createdAt: '', distanceM: 34800, elevationGainM: 1245, elevationLossM: 10, minElevationM: 1400, maxElevationM: 2642, maxGrade: 10.1, durationS: 9000, durationEstimated: true },
     ]);
     await fixture.whenStable();
     expect(el.textContent).toContain('Col du Galibier');

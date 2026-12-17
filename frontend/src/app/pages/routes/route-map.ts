@@ -21,6 +21,7 @@ export class RouteMap implements OnDestroy {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private map?: L.Map;
   private marker?: L.CircleMarker;
+  private resize?: ResizeObserver;
 
   constructor() {
     afterNextRender(() => {
@@ -38,6 +39,9 @@ export class RouteMap implements OnDestroy {
         .bindTooltip('Finish')
         .addTo(this.map);
       this.map.fitBounds(track.getBounds(), { padding: [24, 24] });
+      // Leaflet measures its box once: tell it when the layout changes it (fonts, sidebar, window).
+      this.resize = new ResizeObserver(() => this.map?.invalidateSize());
+      this.resize.observe(this.host.nativeElement);
     });
 
     effect(() => {
@@ -55,6 +59,7 @@ export class RouteMap implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.resize?.disconnect();
     this.map?.remove();
   }
 }

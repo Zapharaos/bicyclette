@@ -37,27 +37,41 @@ export function gradeAt(points: RoutesPoint[], i: number): number {
   return run > 0 ? ((b.ele - a.ele) / run) * 100 : 0;
 }
 
-export interface GradeBand {
-  label: string;
-  /** Lower bound in percent; the band runs up to the next one. */
-  from: number;
-  metres: number;
+/** Grade bands, coolest to hottest; the chart and the breakdown share their colours. */
+export const BANDS = [
+  { label: 'Descent', from: -Infinity, color: 'oklch(0.7 0.11 235)' },
+  { label: 'Flat', from: -2, color: 'oklch(0.62 0.03 200)' },
+  { label: '2–5 %', from: 2, color: 'oklch(0.84 0.19 132)' },
+  { label: '5–8 %', from: 5, color: 'oklch(0.88 0.17 98)' },
+  { label: '8–12 %', from: 8, color: 'oklch(0.76 0.17 58)' },
+  { label: '12 % and up', from: 12, color: 'oklch(0.66 0.21 25)' },
+] as const;
+
+/** Index into BANDS for a percent grade. */
+export function bandOf(grade: number): number {
+  let b = 0;
+  while (b + 1 < BANDS.length && grade >= BANDS[b + 1].from) b++;
+  return b;
 }
 
-/** How much of the route is ridden at each grade. */
-export function gradeBands(points: RoutesPoint[]): GradeBand[] {
-  const bands: GradeBand[] = [
-    { label: 'Descent', from: -Infinity, metres: 0 },
-    { label: 'Flat', from: -2, metres: 0 },
-    { label: '2–5 %', from: 2, metres: 0 },
-    { label: '5–8 %', from: 5, metres: 0 },
-    { label: '8–12 %', from: 8, metres: 0 },
-    { label: '12 % and up', from: 12, metres: 0 },
-  ];
-  for (let i = 1; i < points.length; i++) {
-    const g = gradeAt(points, i);
-    const band = [...bands].reverse().find((b) => g >= b.from)!;
-    band.metres += points[i].dist - points[i - 1].dist;
-  }
-  return bands;
+/** Metres of the route ridden in each band, in BANDS order. */
+export function gradeBands(points: RoutesPoint[]): number[] {
+  const metres = BANDS.map(() => 0);
+  for (let i = 1; i < points.length; i++) metres[bandOf(gradeAt(points, i))] += points[i].dist - points[i - 1].dist;
+  return metres;
+}
+
+/** "4:57", hours and minutes. */
+export function hoursMinutes(seconds: number): string {
+  const m = Math.round(seconds / 60);
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Our own rating, from distance and climbing: about one point per km and one per 10 m up.
+ * shortcut: fixed thresholds for any rider; scale them by the rider's FTP once Settings has it.
+ */
+export function difficulty(distanceM: number, gainM: number): 'Easy' | 'Moderate' | 'Hard' {
+  const score = distanceM / 1000 + gainM / 10;
+  return score < 50 ? 'Easy' : score < 100 ? 'Moderate' : 'Hard';
 }

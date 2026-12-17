@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
 
-import { Point, gradeAt, indexAt, km, metres, percent } from './route-data';
+import { BANDS, Point, bandOf, gradeAt, indexAt, km, metres, percent } from './route-data';
 
 const W = 1000;
 const H = 260;
@@ -30,8 +30,10 @@ const PAD = { top: 12, right: 8, bottom: 28, left: 64 };
         @for (t of xTicks(); track t.v) {
           <text [attr.x]="t.x" [attr.y]="h - 6" text-anchor="middle" class="fill-ink-muted text-[15px]">{{ t.v }} km</text>
         }
-        <path [attr.d]="area()" class="fill-go/15" />
-        <path [attr.d]="line()" fill="none" class="stroke-go" stroke-width="2.5" stroke-linejoin="round" />
+        @for (s of slices(); track $index) {
+          <path [attr.d]="s.d" [attr.fill]="s.color" fill-opacity="0.85" />
+        }
+        <path [attr.d]="line()" fill="none" class="stroke-ink" stroke-width="2" stroke-linejoin="round" />
         @if (hover(); as c) {
           <line [attr.x1]="c.x" [attr.x2]="c.x" [attr.y1]="pad.top" [attr.y2]="h - pad.bottom" class="stroke-ink" stroke-width="1" />
           <circle [attr.cx]="c.x" [attr.cy]="c.y" r="6" class="fill-go stroke-ground" stroke-width="2" />
@@ -39,7 +41,7 @@ const PAD = { top: 12, right: 8, bottom: 28, left: 64 };
       </svg>
       <p class="mt-2 flex min-h-7 flex-wrap gap-x-6 font-display text-lg tabular-nums" aria-live="polite">
         @if (hover(); as c) {
-          <span>{{ c.km }} km</span><span>{{ c.ele }} m</span><span [class.text-go]="c.grade >= 5">{{ c.gradeText }} %</span>
+          <span>{{ c.km }} km</span><span>{{ c.ele }} m</span><span class="flex items-center gap-2"><span class="size-3 rounded-full" [style.background]="c.color"></span>{{ c.gradeText }} %</span>
         } @else {
           <span class="font-sans text-base text-ink-muted">Point at the profile, or focus it and use the arrow keys.</span>
         }
@@ -74,12 +76,17 @@ export class ElevationChart {
     };
   });
 
-  /** At most one point per horizontal pixel or so. */
-  private readonly drawn = computed(() => {
-    const pts = this.points();
-    const step = Math.max(1, Math.floor(pts.length / W));
-    return pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+  /** Indexes of the points drawn: at most one per horizontal pixel or so. */
+  private readonly drawnIdx = computed(() => {
+    const n = this.points().length;
+    const step = Math.max(1, Math.floor(n / W));
+    const idx = [];
+    for (let i = 0; i < n; i += step) idx.push(i);
+    if (idx[idx.length - 1] !== n - 1) idx.push(n - 1);
+    return idx;
   });
+
+  private readonly drawn = computed(() => this.drawnIdx().map((i) => this.points()[i]));
 
   protected readonly line = computed(() => {
     const { x, y } = this.scale();
@@ -88,10 +95,35 @@ export class ElevationChart {
       .join('');
   });
 
-  protected readonly area = computed(() => {
-    const { x, total } = this.scale();
+  /** The area under the line, cut where the grade band changes and filled with that band's colour. */
+  protected readonly slices = computed(() => {
+    const { x, y } = this.scale();
+    const pts = this.points();
+    const idx = this.drawnIdx();
     const base = H - PAD.bottom;
-    return `${this.line()}L${x(total)},${base}L${x(0)},${base}Z`;
+    const out: { d: string; color: string }[] = [];
+    let run: string[] = [];
+    let band = -1;
+    for (let k = 1; k < idx.length; k++) {
+      const a = pts[idx[k - 1]];
+      const b = pts[idx[k]];
+      const bnd = bandOf(gradeAt(pts, idx[k]));
+      if (bnd !== band && run.length) {
+        out.push({ d: close(run), color: BANDS[band].color });
+        run = [];
+      }
+      if (!run.length) run.push(`${x(a.dist).toFixed(1)},${y(a.ele).toFixed(1)}`);
+      run.push(`${x(b.dist).toFixed(1)},${y(b.ele).toFixed(1)}`);
+      band = bnd;
+    }
+    if (run.length) out.push({ d: close(run), color: BANDS[band].color });
+    return out;
+
+    function close(run: string[]): string {
+      const x0 = run[0].split(',')[0];
+      const x1 = run[run.length - 1].split(',')[0];
+      return `M${x0},${base}L${run.join('L')}L${x1},${base}Z`;
+    }
   });
 
   protected readonly yTicks = computed(() => {
@@ -117,7 +149,7 @@ export class ElevationChart {
     const p = pts[i];
     const { x, y } = this.scale();
     const grade = gradeAt(pts, i);
-    return { x: x(p.dist), y: y(p.ele), km: km(p.dist), ele: metres(p.ele), grade, gradeText: percent(grade) };
+    return { x: x(p.dist), y: y(p.ele), km: km(p.dist), ele: metres(p.ele), gradeText: percent(grade), color: BANDS[bandOf(grade)].color };
   });
 
   protected readonly label = computed(() => {

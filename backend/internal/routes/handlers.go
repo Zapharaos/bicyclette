@@ -58,7 +58,7 @@ func (s *Store) ImportRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	name, points, err := ParseGPX(file)
+	name, points, duration, err := ParseGPX(file)
 	switch {
 	case errors.Is(err, ErrNoTrack):
 		http.Error(w, "gpx-no-track", http.StatusBadRequest)
@@ -77,7 +77,7 @@ func (s *Store) ImportRoute(w http.ResponseWriter, r *http.Request) {
 		name = string([]rune(name)[:200])
 	}
 	userID, _ := auth.UserID(r.Context())
-	v, err := s.Create(r.Context(), userID, name, points)
+	v, err := s.Create(r.Context(), userID, name, points, duration)
 	if err != nil {
 		zap.L().Error("routes.Create", zap.Error(err))
 		w.WriteHeader(http.StatusInternalServerError)

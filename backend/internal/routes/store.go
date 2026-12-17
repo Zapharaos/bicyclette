@@ -33,7 +33,7 @@ func NewStore(db *sqlx.DB) *Store {
 	return &Store{db: db}
 }
 
-const summaryColumns = `id, name, created_at, distance_m, elevation_gain_m, elevation_loss_m, min_elevation_m, max_elevation_m, max_grade`
+const summaryColumns = `id, name, created_at, distance_m, elevation_gain_m, elevation_loss_m, min_elevation_m, max_elevation_m, max_grade, duration_s, duration_estimated`
 
 func (s *Store) List(ctx context.Context, userID uuid.UUID) ([]Summary, error) {
 	v := []Summary{}
@@ -54,16 +54,16 @@ func (s *Store) Get(ctx context.Context, userID, id uuid.UUID) (Route, error) {
 	return r, json.Unmarshal(row.Points, &r.Points)
 }
 
-func (s *Store) Create(ctx context.Context, userID uuid.UUID, name string, points []Point) (Summary, error) {
+func (s *Store) Create(ctx context.Context, userID uuid.UUID, name string, points []Point, duration time.Duration) (Summary, error) {
 	pts, err := json.Marshal(points)
 	if err != nil {
 		return Summary{}, err
 	}
-	st := ComputeStats(points)
+	st := ComputeStats(points, duration)
 	var v Summary
-	err = s.db.GetContext(ctx, &v, `INSERT INTO routes (user_id, name, distance_m, elevation_gain_m, elevation_loss_m, min_elevation_m, max_elevation_m, max_grade, points)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+summaryColumns,
-		userID, name, st.DistanceM, st.ElevationGainM, st.ElevationLossM, st.MinElevationM, st.MaxElevationM, st.MaxGrade, pts)
+	err = s.db.GetContext(ctx, &v, `INSERT INTO routes (user_id, name, distance_m, elevation_gain_m, elevation_loss_m, min_elevation_m, max_elevation_m, max_grade, duration_s, duration_estimated, points)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING `+summaryColumns,
+		userID, name, st.DistanceM, st.ElevationGainM, st.ElevationLossM, st.MinElevationM, st.MaxElevationM, st.MaxGrade, st.DurationS, st.DurationEstimated, pts)
 	return v, err
 }
 
