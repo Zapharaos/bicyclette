@@ -133,7 +133,12 @@ type LinkResponse struct {
 //	@Router		/api/v1/auth/{provider}/link [post]
 func (a *Auth) Link(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
-	if !a.settings.linkable(provider) {
+	settings, err := a.current(r.Context())
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if !settings.linkable(provider) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -161,7 +166,11 @@ func (a *Auth) startFlow(ctx context.Context, fs flowState) (string, error) {
 			return "", err
 		}
 		fs.Verifier = oauth2.GenerateVerifier()
-		if target, err = a.oidc.authURL(ctx, a.settings.OIDC, state, fs.Nonce, fs.Verifier); err != nil {
+		settings, err := a.current(ctx)
+		if err != nil {
+			return "", err
+		}
+		if target, err = a.oidc.authURL(ctx, settings.OIDC, state, fs.Nonce, fs.Verifier); err != nil {
 			return "", err
 		}
 	default:
@@ -215,7 +224,10 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	case providerStrava:
 		account, err = a.stravaAccount(r.Context(), q.Get("code"), q.Get("scope"))
 	case providerOIDC:
-		account, err = a.oidc.account(r.Context(), a.settings.OIDC, q.Get("code"), fs)
+		var settings Settings
+		if settings, err = a.current(r.Context()); err == nil {
+			account, err = a.oidc.account(r.Context(), settings.OIDC, q.Get("code"), fs)
+		}
 	}
 	if err != nil {
 		var reason reasonError
@@ -249,6 +261,13 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	if reason != "" || err != nil {
 		fail(reason, err)
 		return
+	}
+	// The provider is the source of truth for the roles it maps.
+	if managed, granted := mapRoles(account.roles, settings.OIDC); provider == providerOIDC && len(managed) > 0 && a.store != nil {
+		if err := a.store.SyncRoles(r.Context(), user.ID, managed, granted); err != nil {
+			// e.g. it would remove the last superadmin: keep the roles as they are
+			zap.L().Warn("SSO role sync", zap.String("user", user.ID.String()), zap.Error(err))
+		}
 	}
 
 	jwtToken, err := a.issueToken(user.ID)

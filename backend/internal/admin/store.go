@@ -158,6 +158,38 @@ func (s *Store) SetUserRoles(ctx context.Context, userID uuid.UUID, roles []stri
 	return tx.Commit()
 }
 
+// SyncRoles gives the user exactly the granted roles among the managed ones (SSO role
+// mapping), keeping at least one superadmin. Unknown role names are ignored.
+func (s *Store) SyncRoles(ctx context.Context, userID uuid.UUID, managed, granted []string) error {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE user_roles IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM user_roles WHERE user_id = $1
+		AND role_id IN (SELECT id FROM roles WHERE name = ANY($2) AND NOT name = ANY($3))`,
+		userID, pq.Array(managed), pq.Array(granted)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO user_roles (user_id, role_id)
+		SELECT $1, id FROM roles WHERE name = ANY($2) ON CONFLICT DO NOTHING`, userID, pq.Array(granted)); err != nil {
+		return err
+	}
+	var left int
+	if err := tx.GetContext(ctx, &left, `SELECT COUNT(*) FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+		WHERE r.name = 'superadmin'`); err != nil {
+		return err
+	}
+	if left == 0 {
+		return ErrLastSuperadmin
+	}
+	return tx.Commit()
+}
+
 // Setting returns the JSON value stored under key.
 func (s *Store) Setting(ctx context.Context, key string) (string, bool, error) {
 	var v string

@@ -6,14 +6,17 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 )
 
-// SettingStore keeps the switches the admin panel changes (admin.Store).
+// SettingStore keeps what the admin panel changes and the roles SSO hands out (admin.Store).
 type SettingStore interface {
 	Setting(ctx context.Context, key string) (string, bool, error)
 	SetSetting(ctx context.Context, key, value string) error
+	// SyncRoles gives the user exactly the granted roles among the managed ones.
+	SyncRoles(ctx context.Context, userID uuid.UUID, managed, granted []string) error
 }
 
 const switchesKey = "auth.switches"
@@ -30,23 +33,30 @@ func (s Settings) switches() Switches {
 	return Switches{Registration: s.Registration, StravaSignIn: s.Strava.SignIn, StravaSignUp: s.Strava.SignUp}
 }
 
-// current returns the configuration with the admin's switches applied.
+// current returns the configuration with the admin's switches and SSO settings applied.
 func (a *Auth) current(ctx context.Context) (Settings, error) {
 	s := a.settings
 	if a.store == nil {
 		return s, nil
 	}
 	raw, found, err := a.store.Setting(ctx, switchesKey)
-	if err != nil || !found {
+	if err != nil {
 		return s, err
 	}
-	var sw Switches
-	if err := json.Unmarshal([]byte(raw), &sw); err != nil {
-		return s, err
+	if found {
+		var sw Switches
+		if err := json.Unmarshal([]byte(raw), &sw); err != nil {
+			return s, err
+		}
+		s.Registration = s.Registration && sw.Registration
+		s.Strava.SignIn = s.Strava.SignIn && sw.StravaSignIn
+		s.Strava.SignUp = s.Strava.SignUp && sw.StravaSignUp
 	}
-	s.Registration = s.Registration && sw.Registration
-	s.Strava.SignIn = s.Strava.SignIn && sw.StravaSignIn
-	s.Strava.SignUp = s.Strava.SignUp && sw.StravaSignUp
+	if oidc, found, err := a.oidcFromStore(ctx); err != nil {
+		return s, err
+	} else if found {
+		s.OIDC = oidc
+	}
 	return s, nil
 }
 
@@ -153,6 +163,10 @@ type OIDCSettings struct {
 	RolesClaim string `json:"rolesClaim"`
 	// AllowedRoles: when set, only people with one of these provider roles may sign in.
 	AllowedRoles []string `json:"allowedRoles"`
+	// AdminRoles: provider roles that make the person superadmin (and lose it without them).
+	AdminRoles []string `json:"adminRoles"`
+	// RoleMapping lines "provider role:app role", synchronized at each sign-in.
+	RoleMapping []string `json:"roleMapping"`
 }
 
 // SettingsFromConfig reads the auth.* configuration.
@@ -176,6 +190,8 @@ func SettingsFromConfig() Settings {
 			RequireVerifiedEmail: viper.GetBool("auth.oidc.require_verified_email"),
 			RolesClaim:           viper.GetString("auth.oidc.roles_claim"),
 			AllowedRoles:         viper.GetStringSlice("auth.oidc.allowed_roles"),
+			AdminRoles:           viper.GetStringSlice("auth.oidc.admin_roles"),
+			RoleMapping:          viper.GetStringSlice("auth.oidc.role_mapping"),
 		},
 	}
 }
@@ -258,7 +274,7 @@ func (a *Auth) Config(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = "single sign-on"
 		}
-		cfg.SignIn = append(cfg.SignIn, PublicProvider{ID: providerOIDC, Name: name, IconURL: a.settings.OIDC.IconURL})
+		cfg.SignIn = append(cfg.SignIn, PublicProvider{ID: providerOIDC, Name: name, IconURL: s.OIDC.IconURL})
 	}
 	if s.signInEnabled(providerStrava) {
 		cfg.SignIn = append(cfg.SignIn, PublicProvider{ID: providerStrava, Name: "Strava"})

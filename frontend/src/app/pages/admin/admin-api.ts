@@ -16,6 +16,9 @@ export function explain(error: unknown): string {
     'role-name-taken': 'A role with this name already exists.',
     'role-name-invalid': 'Give the role a name (not "superadmin").',
     'locked-by-config': 'The server configuration keeps this off. Change it there first.',
+    'oidc-settings-incomplete': 'To turn single sign-on on, fill in the issuer URL, client ID and redirect URL.',
+    'oidc-icon-url-invalid': 'The icon must be an https:// or data:image/ URL.',
+    'oidc-role-mapping-invalid': 'Write each role mapping line as provider role:Bicyclette role.',
   };
   return (typeof code === 'string' && messages[code.trim()]) || 'That did not work. Try again in a moment.';
 }

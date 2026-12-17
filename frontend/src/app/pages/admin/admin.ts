@@ -5,12 +5,13 @@ import { can } from '@core/auth/permissions';
 import { AdminRiders } from './admin-riders';
 import { AdminRoles } from './admin-roles';
 import { AdminSignIn } from './admin-sign-in';
+import { AdminSso } from './admin-sso';
 
 /** The admin panel: each section shows when the rider's roles allow it (the server checks again). */
 @Component({
   selector: 'app-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminRiders, AdminRoles, AdminSignIn],
+  imports: [AdminRiders, AdminRoles, AdminSignIn, AdminSso],
   template: `
     <main class="page">
       <h1 class="page-title">Admin</h1>
@@ -20,6 +21,7 @@ import { AdminSignIn } from './admin-sign-in';
       } @else {
         @if (allows('admin.settings.update')) {
           <app-admin-sign-in />
+          <app-admin-sso />
         }
         @if (allows('admin.users.list')) {
           <app-admin-riders [canEdit]="allows('admin.users.roles.update')" [isSuperadmin]="allows('*')" />

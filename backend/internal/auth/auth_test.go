@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -630,6 +631,12 @@ func (m memSettings) SetSetting(_ context.Context, key, value string) error {
 	return nil
 }
 
+// SyncRoles records the granted roles under "roles:<user id>".
+func (m memSettings) SyncRoles(_ context.Context, userID uuid.UUID, managed, granted []string) error {
+	m["roles:"+userID.String()] = strings.Join(managed, ",") + "=" + strings.Join(granted, ",")
+	return nil
+}
+
 func TestAdminSwitches(t *testing.T) {
 	e := newTestAuth(t, map[string]any{"auth.strava.sign_up": false})
 	e.a.store = memSettings{}
@@ -741,5 +748,62 @@ func TestPasswordSignInAndChange(t *testing.T) {
 	}
 	if rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"a-long-enough-password"}`); rec.Code != http.StatusOK {
 		t.Fatalf("new password = %d", rec.Code)
+	}
+}
+
+func TestSSOSettingsFromAdminPanel(t *testing.T) {
+	e := newTestAuth(t, nil)
+	store := memSettings{}
+	e.a.store = store
+	put := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		e.a.SetSSO(rec, httptest.NewRequest("PUT", "/", strings.NewReader(body)))
+		return rec
+	}
+	for body, want := range map[string]string{
+		`{"enabled":true,"issuerUrl":""}`:   "oidc-settings-incomplete",
+		`{"iconUrl":"javascript:alert(1)"}`: "oidc-icon-url-invalid",
+		`{"roleMapping":["no-colon"]}`:      "oidc-role-mapping-invalid",
+	} {
+		if rec := put(body); rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != want {
+			t.Errorf("%s = %d %q, want 400 %s", body, rec.Code, rec.Body.String(), want)
+		}
+	}
+
+	// Saved without a secret: the configured one is kept, sealed, and never answered.
+	body := fmt.Sprintf(`{"enabled":true,"providerName":"Keycloak","iconUrl":"https://kc.test/i.png","issuerUrl":%q,
+		"clientId":"bicyclette","redirectUrl":"http://app.test/api/v1/auth/oidc/callback","requireVerifiedEmail":true,
+		"rolesClaim":"groups","adminRoles":["ops"],"roleMapping":["cyclists:admin"]}`, e.oidc.srv.URL)
+	rec := put(body)
+	var got SSOSettings
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil || rec.Code != http.StatusOK || !got.ClientSecretSet || got.ProviderName != "Keycloak" {
+		t.Fatalf("save = %d %+v %v", rec.Code, got, err)
+	}
+	if strings.Contains(store[oidcKey], "oidc-secret") || strings.Contains(rec.Body.String(), "oidc-secret") {
+		t.Fatal("client secret stored or answered in clear")
+	}
+
+	var cfg PublicConfig
+	_ = json.NewDecoder(e.do("GET", "/auth/config", "").Body).Decode(&cfg)
+	if cfg.SignIn[0].Name != "Keycloak" || cfg.SignIn[0].IconURL != "https://kc.test/i.png" {
+		t.Fatalf("login button = %+v", cfg.SignIn[0])
+	}
+
+	// Sign-in uses the saved settings (and the kept secret), and syncs the mapped roles.
+	e.oidc.claims["groups"] = []any{"cyclists"}
+	_, sess := e.token(t, e.signIn(t, providerOIDC, ""))
+	if roles := store["roles:"+sess.userID.String()]; roles != "superadmin,admin=admin" {
+		t.Fatalf("synced roles = %q", roles)
+	}
+}
+
+func TestMapRoles(t *testing.T) {
+	s := OIDCSettings{AdminRoles: []string{"ops"}, RoleMapping: []string{"a:coach", "b : coach", "c:viewer"}}
+	managed, granted := mapRoles([]string{"ops", "b"}, s)
+	if strings.Join(managed, ",") != "superadmin,coach,viewer" || strings.Join(granted, ",") != "superadmin,coach" {
+		t.Fatalf("managed %v granted %v", managed, granted)
+	}
+	if managed, _ := mapRoles([]string{"ops"}, OIDCSettings{}); managed != nil {
+		t.Fatalf("nothing configured: managed %v", managed)
 	}
 }

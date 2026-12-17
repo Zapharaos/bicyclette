@@ -81,6 +81,8 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store) *Router {
 				r.With(adm.Require("admin.roles.update")).Delete("/roles/{id}", adm.RemoveRole)
 				r.With(adm.Require("admin.settings.update")).Get("/settings/sign-in", a.GetSwitches)
 				r.With(adm.Require("admin.settings.update")).Put("/settings/sign-in", a.SetSwitches)
+				r.With(adm.Require("admin.settings.update")).Get("/settings/sso", a.GetSSO)
+				r.With(adm.Require("admin.settings.update")).Put("/settings/sso", a.SetSSO)
 			})
 		})
 	})
