@@ -1,14 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { LucideBike, LucideHistory, LucideRoute, LucideSettings, LucideShieldCheck } from '@lucide/angular';
+import { LucideBike, LucideBluetooth, LucideHistory, LucideRoute, LucideSettings, LucideShieldCheck } from '@lucide/angular';
 
 import { HealthService } from '@core/api';
 import { CurrentUser } from '@core/auth/current-user';
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideBike, LucideHistory, LucideRoute, LucideSettings, LucideShieldCheck],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideBike, LucideBluetooth, LucideHistory, LucideRoute, LucideSettings, LucideShieldCheck],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './shell.html',
 })

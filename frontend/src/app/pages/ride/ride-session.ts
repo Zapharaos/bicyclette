@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
-import { LucideBluetooth, LucideChevronDown, LucideChevronUp, LucideHeartPulse, LucideLayers, LucideMerge, LucidePause, LucidePlay } from '@lucide/angular';
+import { LucideChevronDown, LucideChevronUp, LucideLayers, LucideMerge, LucidePause, LucidePlay } from '@lucide/angular';
 import { ask } from '@core/ui/confirm';
 
 import { RidesService, RoutesService } from '@core/api';
@@ -11,7 +11,8 @@ import { GEARS, HR_ZONES, loadProfile, loadRideInProgress, loadSamples, mergeSte
 import { RoadView, positionAt } from './road-view';
 import { RideExport, StepExport } from '../rides/ride-export';
 import { DatePipe } from '@angular/common';
-import { bluetoothAvailable, connectHeartRate, connectTrainer, Trainer } from './trainer';
+import { Sensors } from './trainer';
+import { SensorStatus } from './devices';
 
 /** Live numbers refresh this often; physics uses the real time between ticks. */
 const TICK_MS = 250;
@@ -21,7 +22,7 @@ const SAVE_SAMPLES_MS = 10_000;
 @Component({
   selector: 'app-ride-session',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink, RoadView, ElevationChart, LucideBluetooth, LucideHeartPulse, LucidePlay, LucidePause, LucideLayers, LucideMerge, RideExport, LucideChevronUp, LucideChevronDown],
+  imports: [DatePipe, RouterLink, RoadView, ElevationChart, SensorStatus, LucidePlay, LucidePause, LucideLayers, LucideMerge, RideExport, LucideChevronUp, LucideChevronDown],
   host: { '(window:keydown)': 'onKey($event)' },
   template: `
     @if (route.error()) {
@@ -40,13 +41,8 @@ const SAVE_SAMPLES_MS = 10_000;
               <svg lucideLayers class="size-4" aria-hidden="true"></svg>Step {{ part() }}
             </span>
           }
-          @if (bluetooth) {
-            <button type="button" class="device" [class.on]="trainerName()" [disabled]="!!trainerName()" [attr.aria-label]="trainerName() ? 'Trainer: ' + trainerName() : 'Connect trainer'" [title]="trainerName() ?? 'Connect trainer'" (click)="pairTrainer()">
-              <svg lucideBluetooth class="size-5" aria-hidden="true"></svg><span class="hidden sm:inline">Trainer</span>
-            </button>
-            <button type="button" class="device" [class.on]="hrName()" [disabled]="!!hrName()" [attr.aria-label]="hrName() ? 'Heart rate: ' + hrName() : 'Connect heart rate'" [title]="hrName() ?? 'Connect heart rate'" (click)="pairHeartRate()">
-              <svg lucideHeartPulse class="size-5" aria-hidden="true"></svg><span class="hidden sm:inline">HR</span>
-            </button>
+          @if (sensors.available) {
+            <app-sensor-status />
           }
           <div class="flex basis-full gap-2 sm:basis-auto">
             <button type="button" class="btn-quiet flex-1 justify-center disabled:opacity-50 sm:flex-none" [disabled]="saving() || elapsed() < 1" (click)="end(r.id)">{{ saving() ? 'Saving…' : 'End & export' }}</button>
@@ -216,12 +212,6 @@ const SAVE_SAMPLES_MS = 10_000;
       .live .pt-3 { padding-top: 0.5rem; }
       .live .p-3 { padding: 0.5rem; }
     }
-    .device {
-      display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.75rem; padding: 0 0.875rem;
-      border: 1px solid var(--color-line); border-radius: 9999px; color: var(--color-ink-muted);
-    }
-    .device:hover:not(:disabled) { border-color: var(--color-ink); color: var(--color-ink); }
-    .device.on { border-color: var(--color-go); color: var(--color-go); }
     .merge {
       display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.75rem; padding: 0 0.75rem;
       border-radius: 9999px; color: var(--color-ink-muted); transition: background 0.15s, color 0.15s;
@@ -244,7 +234,7 @@ export class RideSession {
   readonly id = input.required<string>();
 
   protected readonly route = rxResource({ params: () => this.id(), stream: ({ params }) => this.routes.getRoute(params) });
-  protected readonly bluetooth = bluetoothAvailable();
+  protected readonly sensors = inject(Sensors);
   protected readonly gears = GEARS;
   protected readonly profile = loadProfile();
   protected readonly place = signal<{ street: string; area: string } | null>(null);
@@ -255,16 +245,14 @@ export class RideSession {
   protected readonly finished = signal(false);
   protected readonly saving = signal(false);
   protected readonly problem = signal<string | null>(null);
-  protected readonly trainerName = signal<string | null>(null);
-  protected readonly hrName = signal<string | null>(null);
-  private trainer?: Trainer;
-  private hrDisconnect?: () => void;
+  /** The trainer's name while paired or reconnecting, else null: the power slider stands in. */
+  protected readonly trainerName = computed(() => (this.sensors.state.trainer() === 'off' ? null : this.sensors.name.trainer()));
 
   protected readonly power = signal(0);
   /** 3-second smoothed power, what the rider reads. */
   private readonly power3s = signal(0);
-  private readonly cadence = signal(0);
-  private readonly heartRate = signal(0);
+  private readonly cadence = this.sensors.cadence;
+  private readonly heartRate = this.sensors.heartRate;
   protected readonly gear = signal(NEUTRAL_GEAR);
   /** m/s */
   protected readonly speed = signal(0);
@@ -291,7 +279,6 @@ export class RideSession {
   private restored = false;
   /** Distance moved on between physics ticks every frame, so the road glides instead of stepping. */
   protected readonly smoothDistance = signal(0);
-  private sentGrade = NaN;
 
   protected readonly index = computed(() => {
     const r = this.route.value();
@@ -344,6 +331,17 @@ export class RideSession {
 
   constructor() {
     const root = inject(DOCUMENT).documentElement;
+    effect(() => {
+      if (!this.trainerName()) return untracked(() => this.power.set(0)); // unpaired: the slider takes over from 0
+      const p = this.sensors.power();
+      this.power.set(p);
+      // First pedal stroke starts a new ride; a paused one waits for Resume.
+      if (p && !this.startedAt && !untracked(this.running)) this.running.set(true);
+    });
+    effect(() => {
+      const lost = this.sensors.lost();
+      if (lost) this.problem.set(lost === 'trainer' ? 'The trainer dropped out and could not reconnect. Wake it up and connect it again.' : 'The heart-rate strap dropped out and could not reconnect.');
+    });
     effect(() => root.toggleAttribute('data-focus', this.focus()));
     inject(DestroyRef).onDestroy(() => root.removeAttribute('data-focus'));
     const timer = setInterval(() => this.tick(), TICK_MS);
@@ -360,8 +358,7 @@ export class RideSession {
       cancelAnimationFrame(frame);
       this.persist();
       this.persistSamples();
-      this.trainer?.disconnect();
-      this.hrDisconnect?.();
+      this.sensors.setGrade(0); // devices stay paired for the next ride; leave the trainer flat
     });
   }
 
@@ -396,12 +393,7 @@ export class RideSession {
     this.lastEle = ele;
     this.record(r.points, d);
 
-    // Tell the trainer only real changes, so its queue stays short.
-    const tg = Math.round(trainerGrade(this.grade(), this.gear()) * 10) / 10;
-    if (this.trainer && tg !== this.sentGrade) {
-      this.sentGrade = tg;
-      this.trainer.setGrade(tg);
-    }
+    this.sensors.setGrade(Math.round(trainerGrade(this.grade(), this.gear()) * 10) / 10);
     if (d >= r.distanceM) {
       this.finished.set(true);
       this.running.set(false);
@@ -522,48 +514,6 @@ export class RideSession {
     else if (e.key === 'ArrowDown') this.shift(-1);
     else return;
     e.preventDefault();
-  }
-
-  protected async pairTrainer(): Promise<void> {
-    this.problem.set(null);
-    try {
-      this.trainer = await connectTrainer(
-        (d) => {
-          if (d.power !== undefined) this.power.set(Math.max(0, d.power));
-          // First pedal stroke starts a new ride; a paused one waits for Resume.
-          if (d.power && !this.startedAt && !this.running()) this.running.set(true);
-          if (d.cadence !== undefined) this.cadence.set(d.cadence);
-          if (d.heartRate && !this.hrName()) this.heartRate.set(d.heartRate);
-        },
-        () => {
-          this.trainer = undefined;
-          this.trainerName.set(null);
-          this.power.set(0);
-          this.problem.set('The trainer disconnected. Connect it again to carry on.');
-        },
-      );
-      this.sentGrade = NaN;
-      this.trainerName.set(this.trainer.name);
-    } catch (e) {
-      if ((e as Error).name !== 'NotFoundError') this.problem.set('The trainer could not be connected. Wake it up and try again.');
-    }
-  }
-
-  protected async pairHeartRate(): Promise<void> {
-    this.problem.set(null);
-    try {
-      const hr = await connectHeartRate(
-        (bpm) => this.heartRate.set(bpm),
-        () => {
-          this.hrName.set(null);
-          this.heartRate.set(0);
-        },
-      );
-      this.hrDisconnect = hr.disconnect;
-      this.hrName.set(hr.name);
-    } catch (e) {
-      if ((e as Error).name !== 'NotFoundError') this.problem.set('The heart-rate source could not be connected. Turn on broadcasting and try again.');
-    }
   }
 
   protected async end(routeId: string): Promise<void> {

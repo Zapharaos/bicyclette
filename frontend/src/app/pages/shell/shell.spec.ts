@@ -20,7 +20,7 @@ describe('Shell', () => {
   it('links to every section', async () => {
     const { fixture } = render();
     const links = [...(fixture.nativeElement as HTMLElement).querySelectorAll('ul a')].map((a) => a.textContent?.trim());
-    expect(links).toEqual(['Ride', 'Routes', 'Activities', 'Settings']);
+    expect(links).toEqual(['Ride', 'Routes', 'Activities', 'Devices', 'Settings']);
   });
 
   it('says nothing about the server while it answers', async () => {
