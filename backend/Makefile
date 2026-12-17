@@ -26,3 +26,35 @@ help:
 	@echo "  make run                 - Run Go executable"
 	@echo "  make docker-build        - Build Docker services"
 	@echo "  make docker-up / docker-down / docker-logs / docker-restart / docker-ps"
+	@echo "  make test                - Run the tests"
+
+.PHONY: help build run test docker-build docker-up docker-down docker-logs docker-restart docker-ps
+
+# Build the Go executable into bin/, with the version and build date
+build:
+	$(GO_OPT) CGO_ENABLED=$(CGO_ENABLED) GOOS=$(GOOS) go build \
+		-ldflags "-s -w -X main.Version=$(TAG)+$(BUILD) -X main.BuildDate=$(BUILD_DATE)" \
+		-o bin/$(APP) .
+
+run: build
+	./bin/$(APP)
+
+test:
+	go test ./... -race
+
+docker-build:
+	$(DOCKER_COMPOSE) -f $(DOCKER_FILE) build
+
+docker-up:
+	$(DOCKER_COMPOSE) -f $(DOCKER_FILE) up -d
+
+docker-down:
+	$(DOCKER_COMPOSE) -f $(DOCKER_FILE) down
+
+docker-logs:
+	$(DOCKER_COMPOSE) -f $(DOCKER_FILE) logs -f
+
+docker-restart: docker-down docker-up
+
+docker-ps:
+	$(DOCKER_COMPOSE) -f $(DOCKER_FILE) ps
