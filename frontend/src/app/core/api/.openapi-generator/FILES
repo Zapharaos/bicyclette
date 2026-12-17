@@ -2,6 +2,7 @@
 README.md
 api.base.service.ts
 api.module.ts
+api/admin.service.ts
 api/api.ts
 api/auth.service.ts
 api/health.service.ts
@@ -10,6 +11,13 @@ configuration.ts
 encoder.ts
 git_push.sh
 index.ts
+model/admin-permission.ts
+model/admin-rider-roles-input.ts
+model/admin-rider.ts
+model/admin-role-id.ts
+model/admin-role-input.ts
+model/admin-role.ts
+model/auth-admin-switches.ts
 model/auth-exchange-request.ts
 model/auth-exchange-response.ts
 model/auth-link-response.ts
@@ -17,6 +25,7 @@ model/auth-password-change-request.ts
 model/auth-password-login-request.ts
 model/auth-public-config.ts
 model/auth-public-provider.ts
+model/auth-switches.ts
 model/handlers-me.ts
 model/models.ts
 model/users-identity.ts

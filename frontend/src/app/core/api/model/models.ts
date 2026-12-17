@@ -1,3 +1,10 @@
+export * from './admin-permission';
+export * from './admin-rider';
+export * from './admin-rider-roles-input';
+export * from './admin-role';
+export * from './admin-role-id';
+export * from './admin-role-input';
+export * from './auth-admin-switches';
 export * from './auth-exchange-request';
 export * from './auth-exchange-response';
 export * from './auth-link-response';
@@ -5,5 +12,6 @@ export * from './auth-password-change-request';
 export * from './auth-password-login-request';
 export * from './auth-public-config';
 export * from './auth-public-provider';
+export * from './auth-switches';
 export * from './handlers-me';
 export * from './users-identity';

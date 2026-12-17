@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Zapharaos/bicyclette/backend/internal/admin"
 	"github.com/Zapharaos/bicyclette/backend/internal/auth"
 	"github.com/Zapharaos/bicyclette/backend/internal/handlers"
 	"github.com/Zapharaos/bicyclette/backend/internal/users"
@@ -20,7 +21,7 @@ type Router struct {
 	Router *chi.Mux
 }
 
-func New(a *auth.Auth, store users.Store) *Router {
+func New(a *auth.Auth, store users.Store, adm *admin.Store) *Router {
 	r := chi.NewRouter()
 
 	// A good base middleware stack
@@ -63,11 +64,24 @@ func New(a *auth.Auth, store users.Store) *Router {
 		// Signed-in rider only.
 		r.Group(func(r chi.Router) {
 			r.Use(a.Middleware)
-			r.Get("/user/me", handlers.GetMe(store))
+			r.Get("/user/me", handlers.GetMe(store, adm))
 			r.Post("/auth/sign-out", a.SignOut)
 			r.Post("/auth/{provider}/link", a.Link)
 			r.Delete("/user/identities/{provider}", a.Unlink)
 			r.Put("/user/password", a.ChangePassword)
+
+			// Admin panel: each route needs its permission.
+			r.Route("/admin", func(r chi.Router) {
+				r.With(adm.Require("admin.users.list")).Get("/users", adm.ListRiders)
+				r.With(adm.Require("admin.users.roles.update")).Put("/users/{id}/roles", adm.UpdateRiderRoles)
+				r.With(adm.Require("admin.roles.list")).Get("/roles", adm.ListRoles)
+				r.With(adm.Require("admin.roles.list")).Get("/permissions", adm.ListPermissions)
+				r.With(adm.Require("admin.roles.update")).Post("/roles", adm.CreateRole)
+				r.With(adm.Require("admin.roles.update")).Put("/roles/{id}", adm.UpdateRole)
+				r.With(adm.Require("admin.roles.update")).Delete("/roles/{id}", adm.RemoveRole)
+				r.With(adm.Require("admin.settings.update")).Get("/settings/sign-in", a.GetSwitches)
+				r.With(adm.Require("admin.settings.update")).Put("/settings/sign-in", a.SetSwitches)
+			})
 		})
 	})
 

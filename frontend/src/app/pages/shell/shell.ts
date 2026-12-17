@@ -1,17 +1,21 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { LucideBike, LucideRoute, LucideSettings } from '@lucide/angular';
+import { LucideBike, LucideRoute, LucideSettings, LucideShieldCheck } from '@lucide/angular';
 
 import { HealthService } from '@core/api';
+import { CurrentUser } from '@core/auth/current-user';
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideBike, LucideRoute, LucideSettings],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideBike, LucideRoute, LucideSettings, LucideShieldCheck],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './shell.html',
 })
 export class Shell {
+  private readonly user = inject(CurrentUser).user;
+  /** The Admin link shows to riders whose roles grant any admin permission. */
+  protected readonly isAdmin = computed(() => (this.user.value()?.permissions ?? []).some((p) => p === '*' || p.startsWith('admin.')));
   private readonly api = inject(HealthService);
   protected readonly health = rxResource({ stream: () => this.api.getHealth() });
   protected readonly serverState = computed(() => {

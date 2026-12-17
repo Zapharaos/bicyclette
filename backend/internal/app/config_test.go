@@ -25,7 +25,7 @@ func TestInsecureProductionSettings(t *testing.T) {
 		{name: "dev placeholders", override: map[string]any{
 			"auth.jwt_signing_key": devDefaults["auth.jwt_signing_key"], "auth.token_encryption_key": devDefaults["auth.token_encryption_key"],
 		}, want: []string{"auth.jwt_signing_key", "auth.token_encryption_key"}},
-		{name: "no sign-in method", override: map[string]any{"auth.strava.client_secret": ""}, want: []string{noSignInKey}},
+		{name: "no Strava nor OIDC: the default admin signs in", override: map[string]any{"auth.strava.client_secret": ""}, want: nil},
 		{name: "OIDC only", override: map[string]any{"auth.strava.client_secret": "", "auth.oidc.enabled": true,
 			"auth.oidc.issuer_url": "https://auth.example.test", "auth.oidc.client_id": "bicyclette"}, want: nil},
 		{name: "short values", override: map[string]any{"auth.jwt_signing_key": "short", "postgres.password": "postgres"},

@@ -36,6 +36,7 @@ const (
 // Auth holds the sign-in configuration and the user store.
 type Auth struct {
 	users      users.Store
+	store      SettingStore // nil: the configuration alone decides
 	settings   Settings
 	strava     *oauth2.Config
 	oidc       *oidcClient
@@ -47,8 +48,8 @@ type Auth struct {
 	tickets    *onceStore
 }
 
-// New builds Auth from the auth.* settings.
-func New(store users.Store) (*Auth, error) {
+// New builds Auth from the auth.* settings; switches saved in the admin panel (settings) apply on top.
+func New(store users.Store, settings SettingStore) (*Auth, error) {
 	s, err := newSealer(viper.GetString("auth.token_encryption_key"))
 	if err != nil {
 		return nil, err
@@ -59,6 +60,7 @@ func New(store users.Store) (*Auth, error) {
 	}
 	return &Auth{
 		users:      store,
+		store:      settings,
 		settings:   SettingsFromConfig(),
 		strava:     newStravaConfig(),
 		oidc:       &oidcClient{},
@@ -100,7 +102,7 @@ type externalAccount struct {
 //	@Router			/api/v1/auth/{provider}/login [get]
 func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
-	if !a.settings.signInEnabled(provider) {
+	if s, err := a.current(r.Context()); err != nil || !s.signInEnabled(provider) {
 		a.toLogin(w, r, "provider-disabled")
 		return
 	}
@@ -234,11 +236,16 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !a.settings.signInEnabled(provider) {
+	settings, err := a.current(r.Context())
+	if err != nil {
+		fail("failed", err)
+		return
+	}
+	if !settings.signInEnabled(provider) {
 		fail("provider-disabled", nil)
 		return
 	}
-	user, reason, err := a.resolve(r.Context(), account)
+	user, reason, err := a.resolve(r.Context(), settings, account)
 	if reason != "" || err != nil {
 		fail(reason, err)
 		return
@@ -261,7 +268,7 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 // resolve finds the rider for an external account: already linked, else the
 // account with the same verified email (now linked), else a new account when
 // sign-ups are open for this provider.
-func (a *Auth) resolve(ctx context.Context, acc externalAccount) (users.User, string, error) {
+func (a *Auth) resolve(ctx context.Context, settings Settings, acc externalAccount) (users.User, string, error) {
 	user, found, err := a.users.FindByIdentity(ctx, acc.identity.Provider, acc.identity.Subject)
 	if err != nil {
 		return users.User{}, "failed", err
@@ -286,7 +293,7 @@ func (a *Auth) resolve(ctx context.Context, acc externalAccount) (users.User, st
 		}
 	}
 
-	if !a.settings.signUpEnabled(acc.identity.Provider) {
+	if !settings.signUpEnabled(acc.identity.Provider) {
 		return users.User{}, "signups-closed", nil
 	}
 	if !acc.emailVerified {
@@ -374,6 +381,12 @@ func (a *Auth) Exchange(w http.ResponseWriter, r *http.Request) {
 func (a *Auth) Unlink(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
 	userID, _ := UserID(r.Context())
+	settings, err := a.current(r.Context())
+	if err != nil {
+		zap.L().Error("Unlink: settings", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	ids, err := a.users.Identities(r.Context(), userID)
 	if err != nil {
 		zap.L().Error("Unlink: identities", zap.Error(err))
@@ -384,7 +397,7 @@ func (a *Auth) Unlink(w http.ResponseWriter, r *http.Request) {
 	for _, id := range ids {
 		if id.Provider == provider {
 			linked = true
-		} else if a.settings.signInEnabled(id.Provider) {
+		} else if settings.signInEnabled(id.Provider) {
 			remaining = true
 		}
 	}

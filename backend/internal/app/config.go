@@ -26,9 +26,6 @@ var devDefaults = map[string]string{ //nolint:gosec // known placeholders, refus
 // minLengthKeys must be long enough in production.
 var minLengthKeys = map[string]int{"auth.jwt_signing_key": 32, "auth.token_encryption_key": 32, "postgres.password": 12}
 
-// noSignInKey is reported when neither Strava nor OIDC is configured: nobody could sign in.
-const noSignInKey = "auth.strava or auth.oidc"
-
 // isProductionEnv reports whether the app runs in production. APP_ENV=prod is the
 // canonical signal (it selects config.prod.yaml), so a missing prod file cannot
 // silently downgrade to dev secrets.
@@ -43,11 +40,6 @@ func insecureProductionSettings() []string {
 		if v := viper.GetString(key); v == "" || v == placeholder {
 			keys = append(keys, key)
 		}
-	}
-	strava := viper.GetString("auth.strava.client_id") != "" && viper.GetString("auth.strava.client_secret") != ""
-	oidc := viper.GetBool("auth.oidc.enabled") && viper.GetString("auth.oidc.issuer_url") != "" && viper.GetString("auth.oidc.client_id") != ""
-	if !strava && !oidc {
-		keys = append(keys, noSignInKey)
 	}
 	for key, min := range minLengthKeys {
 		if len(viper.GetString(key)) < min && !contains(keys, key) {

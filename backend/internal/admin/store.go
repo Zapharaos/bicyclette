@@ -1,0 +1,182 @@
+// Package admin runs the admin panel: roles, the permissions they grant, the riders
+// holding them, and instance settings, modelled on fihub.
+package admin
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
+)
+
+// SuperadminRole holds "*" and cannot be changed or deleted.
+const SuperadminRole = "superadmin"
+
+// ErrLastSuperadmin refuses a change that would leave nobody able to run the instance.
+var ErrLastSuperadmin = errors.New("the last superadmin cannot lose the role")
+
+// Permission is one thing a role can allow.
+type Permission struct {
+	ID          uuid.UUID `db:"id" json:"id" validate:"required"`
+	Value       string    `db:"value" json:"value" validate:"required"`
+	Description string    `db:"description" json:"description" validate:"required"`
+}
+
+// Role is a named set of permissions.
+type Role struct {
+	ID          uuid.UUID      `db:"id" json:"id" validate:"required"`
+	Name        string         `db:"name" json:"name" validate:"required"`
+	Permissions pq.StringArray `db:"permissions" json:"permissions" validate:"required"`
+}
+
+// Rider is an account as the admin panel lists it.
+type Rider struct {
+	ID          uuid.UUID      `db:"id" json:"id" validate:"required"`
+	DisplayName string         `db:"display_name" json:"displayName" validate:"required"`
+	Email       *string        `db:"email" json:"email"`
+	CreatedAt   time.Time      `db:"created_at" json:"createdAt" validate:"required"`
+	Providers   pq.StringArray `db:"providers" json:"providers" validate:"required"`
+	Roles       pq.StringArray `db:"roles" json:"roles" validate:"required"`
+}
+
+// Store reads and writes roles, permissions and settings in Postgres.
+type Store struct {
+	db *sqlx.DB
+}
+
+func NewStore(db *sqlx.DB) *Store {
+	return &Store{db: db}
+}
+
+// UserPermissions returns the permission values the user's roles grant.
+func (s *Store) UserPermissions(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	perms := []string{}
+	err := s.db.SelectContext(ctx, &perms, `SELECT DISTINCT p.value FROM user_roles ur
+		JOIN role_permissions rp ON rp.role_id = ur.role_id
+		JOIN permissions p ON p.id = rp.permission_id
+		WHERE ur.user_id = $1 ORDER BY p.value`, userID)
+	return perms, err
+}
+
+func (s *Store) Permissions(ctx context.Context) ([]Permission, error) {
+	perms := []Permission{}
+	err := s.db.SelectContext(ctx, &perms, `SELECT id, value, description FROM permissions ORDER BY value`)
+	return perms, err
+}
+
+func (s *Store) Roles(ctx context.Context) ([]Role, error) {
+	roles := []Role{}
+	err := s.db.SelectContext(ctx, &roles, `SELECT r.id, r.name,
+		COALESCE(ARRAY_AGG(p.value ORDER BY p.value) FILTER (WHERE p.value IS NOT NULL), '{}') AS permissions
+		FROM roles r
+		LEFT JOIN role_permissions rp ON rp.role_id = r.id
+		LEFT JOIN permissions p ON p.id = rp.permission_id
+		GROUP BY r.id ORDER BY r.name = 'superadmin' DESC, r.name`)
+	return roles, err
+}
+
+func (s *Store) Riders(ctx context.Context) ([]Rider, error) {
+	riders := []Rider{}
+	err := s.db.SelectContext(ctx, &riders, `SELECT u.id, u.display_name, u.email, u.created_at,
+		COALESCE((SELECT ARRAY_AGG(i.provider ORDER BY i.provider) FROM auth_identities i WHERE i.user_id = u.id), '{}') AS providers,
+		COALESCE((SELECT ARRAY_AGG(r.name ORDER BY r.name) FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '{}') AS roles
+		FROM users u ORDER BY u.created_at`)
+	return riders, err
+}
+
+// SaveRole creates (id nil) or updates a role and its permissions. The superadmin role is read-only.
+func (s *Store) SaveRole(ctx context.Context, id uuid.UUID, name string, permissions []string) (uuid.UUID, error) {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if id == uuid.Nil {
+		err = tx.GetContext(ctx, &id, `INSERT INTO roles (name) VALUES ($1) RETURNING id`, name)
+	} else {
+		var res sql.Result
+		res, err = tx.ExecContext(ctx, `UPDATE roles SET name = $2 WHERE id = $1 AND name <> 'superadmin'`, id, name)
+		if n, _ := rowsAffected(res, err); err == nil && n == 0 {
+			return uuid.Nil, sql.ErrNoRows
+		}
+	}
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM role_permissions WHERE role_id = $1`, id); err != nil {
+		return uuid.Nil, err
+	}
+	// "*" stays the superadmin's: no other role can be made all-powerful.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO role_permissions (role_id, permission_id)
+		SELECT $1, id FROM permissions WHERE value = ANY($2) AND value <> '*'`, id, pq.Array(permissions)); err != nil {
+		return uuid.Nil, err
+	}
+	return id, tx.Commit()
+}
+
+func (s *Store) DeleteRole(ctx context.Context, id uuid.UUID) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM roles WHERE id = $1 AND name <> 'superadmin'`, id)
+	if n, _ := rowsAffected(res, err); err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return err
+}
+
+// SetUserRoles replaces the rider's roles (by name), keeping at least one superadmin.
+func (s *Store) SetUserRoles(ctx context.Context, userID uuid.UUID, roles []string) error {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Serialize role changes so two admins cannot each remove the other's superadmin.
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE user_roles IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM user_roles WHERE user_id = $1`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO user_roles (user_id, role_id)
+		SELECT $1, id FROM roles WHERE name = ANY($2)`, userID, pq.Array(roles)); err != nil {
+		return err
+	}
+	var left int
+	if err := tx.GetContext(ctx, &left, `SELECT COUNT(*) FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+		WHERE r.name = 'superadmin'`); err != nil {
+		return err
+	}
+	if left == 0 && !slices.Contains(roles, SuperadminRole) {
+		return ErrLastSuperadmin
+	}
+	return tx.Commit()
+}
+
+// Setting returns the JSON value stored under key.
+func (s *Store) Setting(ctx context.Context, key string) (string, bool, error) {
+	var v string
+	err := s.db.GetContext(ctx, &v, `SELECT value FROM app_settings WHERE key = $1`, key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return v, err == nil, err
+}
+
+func (s *Store) SetSetting(ctx context.Context, key, value string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO app_settings (key, value) VALUES ($1, $2)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, key, value)
+	return err
+}
+
+func rowsAffected(res sql.Result, err error) (int64, error) {
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}

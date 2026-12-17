@@ -29,6 +29,14 @@
           Settings
         </a>
       </li>
+      @if (isAdmin()) {
+        <li class="flex-1">
+          <a routerLink="/admin" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
+            <svg lucideShieldCheck class="size-6" aria-hidden="true"></svg>
+            Admin
+          </a>
+        </li>
+      }
     </ul>
 
     <p class="mt-auto hidden flex-col items-center gap-1.5 px-2 pb-5 text-center text-xs text-ink-muted md:flex" role="status">
