@@ -1,2 +1,5 @@
 # Shell scripts run on Linux servers (e.g. ssh ... bash -s < script): never CRLF.
 *.sh text eol=lf
+
+# Go files keep LF on every OS: gofmt and golangci-lint expect it.
+*.go text eol=lf
