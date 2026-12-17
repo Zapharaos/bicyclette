@@ -82,3 +82,8 @@
     @apply inline-flex min-h-11 items-center rounded-full border border-line px-5 font-medium text-ink transition-colors hover:border-ink hover:bg-raised;
   }
 }
+
+/* Map tiles in the app's dark scheme: invert, then turn the hue back so water stays blue. */
+.leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+}

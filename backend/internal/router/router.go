@@ -8,6 +8,7 @@ import (
 	"github.com/Zapharaos/bicyclette/backend/internal/admin"
 	"github.com/Zapharaos/bicyclette/backend/internal/auth"
 	"github.com/Zapharaos/bicyclette/backend/internal/handlers"
+	"github.com/Zapharaos/bicyclette/backend/internal/routes"
 	"github.com/Zapharaos/bicyclette/backend/internal/users"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -21,7 +22,7 @@ type Router struct {
 	Router *chi.Mux
 }
 
-func New(a *auth.Auth, store users.Store, adm *admin.Store) *Router {
+func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store) *Router {
 	r := chi.NewRouter()
 
 	// A good base middleware stack
@@ -69,6 +70,11 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store) *Router {
 			r.Post("/auth/{provider}/link", a.Link)
 			r.Delete("/user/identities/{provider}", a.Unlink)
 			r.Put("/user/password", a.ChangePassword)
+
+			r.Get("/routes", rts.ListRoutes)
+			r.Post("/routes", rts.ImportRoute)
+			r.Get("/routes/{id}", rts.GetRoute)
+			r.Delete("/routes/{id}", rts.DeleteRoute)
 
 			// Admin panel: each route needs its permission.
 			r.Route("/admin", func(r chi.Router) {
