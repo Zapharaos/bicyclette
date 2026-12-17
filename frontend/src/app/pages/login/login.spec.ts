@@ -8,6 +8,28 @@ import { BASE_PATH } from '@core/api';
 import { Session } from '@core/auth/session';
 import { Login } from './login';
 
+describe('Login', () => {
+  async function render(signIn: { id: string; name: string }[]) {
+    TestBed.configureTestingModule({ imports: [Login], providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), { provide: BASE_PATH, useValue: '' }] });
+    const fixture = TestBed.createComponent(Login);
+    TestBed.tick();
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/auth/config').flush({ signIn, linkable: [] });
+    await fixture.whenStable();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  it('shows the providers the server enables', async () => {
+    const el = await render([{ id: 'oidc', name: 'Tinyauth' }, { id: 'strava', name: 'Strava' }]);
+    expect(el.querySelector('a[href="/api/v1/auth/oidc/login"]')?.textContent).toContain('Sign in with Tinyauth');
+    expect(el.querySelector('a[href="/api/v1/auth/strava/login"] img')).not.toBeNull();
+  });
+
+  it('hides Strava when its sign-in is turned off', async () => {
+    const el = await render([{ id: 'oidc', name: 'Tinyauth' }]);
+    expect(el.querySelector('a[href="/api/v1/auth/strava/login"]')).toBeNull();
+  });
+});
+
 describe('Login with a password', () => {
   it('signs in and opens the app', async () => {
     localStorage.clear();
@@ -16,6 +38,7 @@ describe('Login with a password', () => {
     const fixture = TestBed.createComponent(Login);
     TestBed.tick();
     const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/auth/config').flush({ signIn: [], linkable: [], password: true });
     await fixture.whenStable();
 
     const el = fixture.nativeElement as HTMLElement;

@@ -7,17 +7,20 @@
  * https://openapi-generator.tech
  * Do not edit the class manually.
  */
+import { UsersIdentity } from './users-identity';
 
 
-export interface UsersUser { 
+export interface HandlersMe { 
     avatarUrl: string;
     createdAt: string;
     displayName: string;
+    email?: string;
     /**
      * HasPassword: the account can sign in with username and password.
      */
     hasPassword: boolean;
     id: string;
+    identities: Array<UsersIdentity>;
     username?: string;
 }
 

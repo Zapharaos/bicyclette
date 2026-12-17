@@ -73,7 +73,7 @@ swagger: swagger-init swagger-gen
 
 swagger-init:
 	docker run --rm -e GOTOOLCHAIN=auto -v "$(CURDIR)":/code -v bicyclette-gomod:/go/pkg/mod -w /code $(GO_IMAGE) \
-		sh -c "go install github.com/swaggo/swag/v2/cmd/swag@$(SWAG_VERSION) && swag init --v3.1 -g main.go -d ./ --parseInternal -ot yaml -o docs"
+		sh -c "go install github.com/swaggo/swag/v2/cmd/swag@$(SWAG_VERSION) && swag init --v3.1 -g main.go -d ./ --parseInternal --parseDependency -ot yaml -o docs"
 
 swagger-gen:
 	mkdir -p "$(UI_API_DIR)"
