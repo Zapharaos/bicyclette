@@ -38,7 +38,6 @@ type Auth struct {
 	users      users.Store
 	store      SettingStore // nil: the configuration alone decides
 	settings   Settings
-	strava     *oauth2.Config
 	oidc       *oidcClient
 	sealer     *sealer
 	signingKey []byte
@@ -62,7 +61,6 @@ func New(store users.Store, settings SettingStore) (*Auth, error) {
 		users:      store,
 		store:      settings,
 		settings:   SettingsFromConfig(),
-		strava:     newStravaConfig(),
 		oidc:       &oidcClient{},
 		sealer:     s,
 		signingKey: []byte(signingKey),
@@ -157,19 +155,19 @@ func (a *Auth) startFlow(ctx context.Context, fs flowState) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	settings, err := a.current(ctx)
+	if err != nil {
+		return "", err
+	}
 	var target string
 	switch fs.Provider {
 	case providerStrava:
-		target = a.strava.AuthCodeURL(state, oauth2.SetAuthURLParam("approval_prompt", "auto"))
+		target = stravaConfig(settings.Strava).AuthCodeURL(state, oauth2.SetAuthURLParam("approval_prompt", "auto"))
 	case providerOIDC:
 		if fs.Nonce, err = randomToken(); err != nil {
 			return "", err
 		}
 		fs.Verifier = oauth2.GenerateVerifier()
-		settings, err := a.current(ctx)
-		if err != nil {
-			return "", err
-		}
 		if target, err = a.oidc.authURL(ctx, settings.OIDC, state, fs.Nonce, fs.Verifier); err != nil {
 			return "", err
 		}
@@ -219,14 +217,13 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var account externalAccount
-	var err error
-	switch provider {
-	case providerStrava:
-		account, err = a.stravaAccount(r.Context(), q.Get("code"), q.Get("scope"))
-	case providerOIDC:
-		var settings Settings
-		if settings, err = a.current(r.Context()); err == nil {
-			account, err = a.oidc.account(r.Context(), settings.OIDC, q.Get("code"), fs)
+	current, err := a.current(r.Context())
+	if err == nil {
+		switch provider {
+		case providerStrava:
+			account, err = a.stravaAccount(r.Context(), current.Strava, q.Get("code"), q.Get("scope"))
+		case providerOIDC:
+			account, err = a.oidc.account(r.Context(), current.OIDC, q.Get("code"), fs)
 		}
 	}
 	if err != nil {

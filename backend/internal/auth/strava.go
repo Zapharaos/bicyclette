@@ -22,11 +22,12 @@ type athlete struct {
 	Profile   string `json:"profile"` // avatar URL
 }
 
-func newStravaConfig() *oauth2.Config {
+// stravaConfig is the OAuth2 client for the Strava app in effect (configuration or admin panel).
+func stravaConfig(s StravaSettings) *oauth2.Config {
 	return &oauth2.Config{
-		ClientID:     viper.GetString("auth.strava.client_id"),
-		ClientSecret: viper.GetString("auth.strava.client_secret"),
-		RedirectURL:  viper.GetString("auth.strava.redirect_url"),
+		ClientID:     s.ClientID,
+		ClientSecret: s.ClientSecret,
+		RedirectURL:  s.RedirectURL,
 		// Strava wants one comma-separated scope value.
 		Scopes: []string{viper.GetString("auth.strava.scope")},
 		Endpoint: oauth2.Endpoint{
@@ -37,8 +38,8 @@ func newStravaConfig() *oauth2.Config {
 	}
 }
 
-func (a *Auth) stravaAccount(ctx context.Context, code, scope string) (externalAccount, error) {
-	tok, err := a.strava.Exchange(ctx, code)
+func (a *Auth) stravaAccount(ctx context.Context, s StravaSettings, code, scope string) (externalAccount, error) {
+	tok, err := stravaConfig(s).Exchange(ctx, code)
 	if err != nil {
 		return externalAccount{}, fmt.Errorf("code exchange: %w", err)
 	}

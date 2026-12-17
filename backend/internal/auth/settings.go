@@ -57,6 +57,12 @@ func (a *Auth) current(ctx context.Context) (Settings, error) {
 	} else if found {
 		s.OIDC = oidc
 	}
+	if app, found, err := a.stravaFromStore(ctx); err != nil {
+		return s, err
+	} else if found {
+		s.Strava.ClientID, s.Strava.ClientSecret, s.Strava.RedirectURL = app.ClientID, app.ClientSecret, app.RedirectURL
+		s.Strava.Configured = app.ClientID != "" && app.ClientSecret != ""
+	}
 	return s, nil
 }
 
@@ -89,7 +95,7 @@ func (a *Auth) GetSwitches(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, AdminSwitches{
 		Switches:        s.switches(),
 		Locked:          Switches{Registration: !cfg.Registration, StravaSignIn: !cfg.StravaSignIn, StravaSignUp: !cfg.StravaSignUp},
-		StravaAvailable: a.settings.Strava.Configured,
+		StravaAvailable: s.Strava.Configured,
 	})
 }
 
@@ -141,7 +147,11 @@ type Settings struct {
 // signing in and signing up with it are separate choices.
 type StravaSettings struct {
 	Configured bool
-	SignIn     bool
+	// The Strava API application (https://www.strava.com/settings/api).
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string
+	SignIn       bool
 	// SignUp lets an unknown Strava athlete create an account. Off by default:
 	// anyone has a Strava account, so new accounts should come from your own provider.
 	SignUp bool
@@ -174,9 +184,12 @@ func SettingsFromConfig() Settings {
 	return Settings{
 		Registration: viper.GetBool("auth.registration.enabled"),
 		Strava: StravaSettings{
-			Configured: viper.GetString("auth.strava.client_id") != "" && viper.GetString("auth.strava.client_secret") != "",
-			SignIn:     viper.GetBool("auth.strava.sign_in"),
-			SignUp:     viper.GetBool("auth.strava.sign_up"),
+			Configured:   viper.GetString("auth.strava.client_id") != "" && viper.GetString("auth.strava.client_secret") != "",
+			ClientID:     viper.GetString("auth.strava.client_id"),
+			ClientSecret: viper.GetString("auth.strava.client_secret"),
+			RedirectURL:  viper.GetString("auth.strava.redirect_url"),
+			SignIn:       viper.GetBool("auth.strava.sign_in"),
+			SignUp:       viper.GetBool("auth.strava.sign_up"),
 		},
 		OIDC: OIDCSettings{
 			Enabled:              viper.GetBool("auth.oidc.enabled"),

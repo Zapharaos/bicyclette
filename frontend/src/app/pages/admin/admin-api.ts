@@ -16,6 +16,7 @@ export function explain(error: unknown): string {
     'role-name-taken': 'A role with this name already exists.',
     'role-name-invalid': 'Give the role a name (not "superadmin").',
     'locked-by-config': 'The server configuration keeps this off. Change it there first.',
+    'strava-settings-incomplete': 'Fill in the redirect URL too.',
     'oidc-settings-incomplete': 'To turn single sign-on on, fill in the issuer URL, client ID and redirect URL.',
     'oidc-icon-url-invalid': 'The icon must be an https:// or data:image/ URL.',
     'oidc-role-mapping-invalid': 'Write each role mapping line as provider role:Bicyclette role.',

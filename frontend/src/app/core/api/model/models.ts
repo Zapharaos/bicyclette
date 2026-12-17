@@ -14,6 +14,8 @@ export * from './auth-public-config';
 export * from './auth-public-provider';
 export * from './auth-sso-settings';
 export * from './auth-sso-settings-input';
+export * from './auth-strava-app';
+export * from './auth-strava-app-input';
 export * from './auth-switches';
 export * from './handlers-me';
 export * from './users-identity';

@@ -83,7 +83,8 @@ func (s *Store) Roles(ctx context.Context) ([]Role, error) {
 func (s *Store) Riders(ctx context.Context) ([]Rider, error) {
 	riders := []Rider{}
 	err := s.db.SelectContext(ctx, &riders, `SELECT u.id, u.display_name, u.email, u.created_at,
-		COALESCE((SELECT ARRAY_AGG(i.provider ORDER BY i.provider) FROM auth_identities i WHERE i.user_id = u.id), '{}') AS providers,
+		COALESCE((SELECT ARRAY_AGG(i.provider ORDER BY i.provider) FROM auth_identities i WHERE i.user_id = u.id), '{}')
+			|| CASE WHEN u.password_hash IS NOT NULL THEN '{password}'::text[] ELSE '{}' END AS providers,
 		COALESCE((SELECT ARRAY_AGG(r.name ORDER BY r.name) FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '{}') AS roles
 		FROM users u ORDER BY u.created_at`)
 	return riders, err

@@ -6,12 +6,13 @@ import { AdminRiders } from './admin-riders';
 import { AdminRoles } from './admin-roles';
 import { AdminSignIn } from './admin-sign-in';
 import { AdminSso } from './admin-sso';
+import { AdminStrava } from './admin-strava';
 
 /** The admin panel: each section shows when the rider's roles allow it (the server checks again). */
 @Component({
   selector: 'app-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminRiders, AdminRoles, AdminSignIn, AdminSso],
+  imports: [AdminRiders, AdminRoles, AdminSignIn, AdminSso, AdminStrava],
   template: `
     <main class="page">
       <h1 class="page-title">Admin</h1>
@@ -20,7 +21,8 @@ import { AdminSso } from './admin-sso';
         <p class="mt-10 text-ink-muted">Loading…</p>
       } @else {
         @if (allows('admin.settings.update')) {
-          <app-admin-sign-in />
+          <app-admin-sign-in #signIn />
+          <app-admin-strava (saved)="signIn.reload()" />
           <app-admin-sso />
         }
         @if (allows('admin.users.list')) {

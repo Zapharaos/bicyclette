@@ -22,7 +22,7 @@ import { AdminSwitches, Switches, explain } from './admin-api';
             <li class="flex items-center gap-4 p-5">
               <label [for]="row.key" class="min-w-0 flex-1">
                 <span class="font-semibold">{{ row.label }}</span>
-                <span class="block text-sm text-ink-muted">{{ locked ? 'Off in the server configuration.' : row.help }}</span>
+                <span class="block text-sm text-ink-muted">{{ row.strava && !s.stravaAvailable ? 'Set up the Strava application below first.' : s.locked[row.key] ? 'Off in the server configuration.' : row.help }}</span>
               </label>
               <input
                 type="checkbox"
@@ -54,6 +54,11 @@ export class AdminSignIn {
     { key: 'stravaSignIn', label: 'Sign in with Strava', help: 'Shows Connect with Strava on the login page. Riders can still link Strava to upload rides.', strava: true },
     { key: 'stravaSignUp', label: 'New accounts from Strava', help: 'Anyone has a Strava account: leave this off to have accounts come from your own sign-in.', strava: true },
   ];
+
+  /** The Strava switches depend on the Strava app (saved below). */
+  reload(): void {
+    this.switches.reload();
+  }
 
   protected save(current: AdminSwitches, key: keyof Switches, value: boolean): void {
     const next: Switches = { registration: current.registration, stravaSignIn: current.stravaSignIn, stravaSignUp: current.stravaSignUp, [key]: value };

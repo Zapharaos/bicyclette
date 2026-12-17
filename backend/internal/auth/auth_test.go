@@ -807,3 +807,44 @@ func TestMapRoles(t *testing.T) {
 		t.Fatalf("nothing configured: managed %v", managed)
 	}
 }
+
+func TestStravaAppFromAdminPanel(t *testing.T) {
+	e := newTestAuth(t, nil)
+	store := memSettings{}
+	e.a.store = store
+	put := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		e.a.SetStravaApp(rec, httptest.NewRequest("PUT", "/", strings.NewReader(body)))
+		return rec
+	}
+	if rec := put(`{"clientId":"9"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("no redirect URL = %d, want 400", rec.Code)
+	}
+
+	// Saved without a secret: the configured one is kept, sealed, and never answered.
+	rec := put(`{"clientId":"777","redirectUrl":"http://app.test/api/v1/auth/strava/callback"}`)
+	var got StravaApp
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil || rec.Code != http.StatusOK || got.ClientID != "777" || !got.ClientSecretSet {
+		t.Fatalf("save = %d %+v %v", rec.Code, got, err)
+	}
+	if strings.Contains(store[stravaKey], `"secret":"secret"`) || strings.Contains(rec.Body.String(), `"secret"`) {
+		t.Fatal("client secret stored or answered in clear")
+	}
+
+	// The sign-in redirect uses the saved app, and the whole sign-in still works.
+	target := e.do("GET", "/auth/strava/login", "").Header().Get("Location")
+	if !strings.Contains(target, "client_id=777") {
+		t.Fatalf("redirect = %s", target)
+	}
+	e.token(t, e.signIn(t, providerStrava, "good-code"))
+
+	// An empty client ID turns Strava off.
+	put(`{"clientId":""}`)
+	var cfg PublicConfig
+	_ = json.NewDecoder(e.do("GET", "/auth/config", "").Body).Decode(&cfg)
+	for _, p := range cfg.SignIn {
+		if p.ID == providerStrava {
+			t.Fatal("Strava still offered without an app")
+		}
+	}
+}

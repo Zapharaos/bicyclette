@@ -83,6 +83,8 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store) *Router {
 				r.With(adm.Require("admin.settings.update")).Put("/settings/sign-in", a.SetSwitches)
 				r.With(adm.Require("admin.settings.update")).Get("/settings/sso", a.GetSSO)
 				r.With(adm.Require("admin.settings.update")).Put("/settings/sso", a.SetSSO)
+				r.With(adm.Require("admin.settings.update")).Get("/settings/strava", a.GetStravaApp)
+				r.With(adm.Require("admin.settings.update")).Put("/settings/strava", a.SetStravaApp)
 			})
 		})
 	})
