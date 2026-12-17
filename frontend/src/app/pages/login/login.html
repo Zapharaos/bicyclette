@@ -14,6 +14,22 @@
     <a [href]="stravaLogin" class="mt-8 inline-block rounded-md">
       <img src="strava/connect-with-strava.svg" alt="Connect with Strava" width="237" height="48" />
     </a>
+    <form class="mt-8 flex flex-col gap-3 border-t border-line pt-6" (ngSubmit)="signInWithPassword()">
+      <h2 class="text-sm font-semibold tracking-wide text-ink-muted uppercase">Or with a password</h2>
+      @if (passwordError(); as text) {
+        <p class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">{{ text }}</p>
+      }
+      <label class="flex flex-col gap-1">
+        <span class="text-sm">Username</span>
+        <input name="username" required autocomplete="username" class="min-h-11 rounded-xl border border-line bg-raised px-4" [ngModel]="username()" (ngModelChange)="username.set($event)" />
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-sm">Password</span>
+        <input name="password" type="password" required autocomplete="current-password" class="min-h-11 rounded-xl border border-line bg-raised px-4" [ngModel]="password()" (ngModelChange)="password.set($event)" />
+      </label>
+      <button type="submit" class="btn-quiet self-start disabled:opacity-60" [disabled]="signingIn()">{{ signingIn() ? 'Signing in…' : 'Sign in' }}</button>
+    </form>
+
     <p class="mt-4 text-sm text-ink-muted">Your Strava account is your Bicyclette account. Rides you finish can be uploaded to it.</p>
   </div>
 </main>

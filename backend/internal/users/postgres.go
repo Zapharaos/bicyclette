@@ -20,7 +20,8 @@ func NewPostgres(db *sqlx.DB) *Postgres {
 	return &Postgres{db: db}
 }
 
-const userColumns = `u.id, u.display_name, u.avatar_url, u.created_at`
+const userColumns = `u.id, u.display_name, u.avatar_url, u.username,
+	u.password_hash IS NOT NULL AS has_password, u.must_change_password, u.created_at`
 
 func (p *Postgres) Get(ctx context.Context, id uuid.UUID) (User, bool, error) {
 	return p.one(ctx, `SELECT `+userColumns+` FROM users u WHERE u.id = $1`, id)
@@ -75,6 +76,30 @@ func (p *Postgres) RecordLogin(ctx context.Context, u User, id Identity) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (p *Postgres) FindByUsername(ctx context.Context, username string) (User, []byte, bool, error) {
+	var row struct {
+		User
+		Hash []byte `db:"password_hash"`
+	}
+	err := p.db.GetContext(ctx, &row, `SELECT `+userColumns+`, u.password_hash FROM users u
+		WHERE LOWER(u.username) = LOWER($1) AND u.password_hash IS NOT NULL`, username)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, nil, false, nil
+	}
+	return row.User, row.Hash, err == nil, err
+}
+
+func (p *Postgres) PasswordHash(ctx context.Context, id uuid.UUID) ([]byte, error) {
+	var hash []byte
+	err := p.db.GetContext(ctx, &hash, `SELECT password_hash FROM users WHERE id = $1`, id)
+	return hash, err
+}
+
+func (p *Postgres) SetPassword(ctx context.Context, id uuid.UUID, hash []byte) error {
+	_, err := p.db.ExecContext(ctx, `UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1`, id, string(hash))
+	return err
 }
 
 func (p *Postgres) RevokeToken(ctx context.Context, jti uuid.UUID, expiresAt time.Time) error {

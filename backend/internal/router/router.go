@@ -56,6 +56,7 @@ func New(a *auth.Auth, store users.Store) *Router {
 			r.Get("/strava/login", a.StravaLogin)
 			r.Get("/strava/callback", a.StravaCallback)
 			r.Post("/exchange", a.Exchange)
+			r.Post("/password/login", a.PasswordLogin)
 		})
 
 		// Signed-in rider only.
@@ -63,6 +64,7 @@ func New(a *auth.Auth, store users.Store) *Router {
 			r.Use(a.Middleware)
 			r.Get("/user/me", handlers.GetMe(store))
 			r.Post("/auth/sign-out", a.SignOut)
+			r.Put("/user/password", a.ChangePassword)
 		})
 	})
 

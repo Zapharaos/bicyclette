@@ -64,6 +64,13 @@ func New(store users.Store) (*Auth, error) {
 }
 
 // StravaLogin redirects the browser to Strava's consent page.
+//
+//	@Id				StravaLogin
+//	@Summary		Sign in with Strava
+//	@Description	Browser navigation, not an API call: redirects to Strava's consent page.
+//	@Tags			Auth
+//	@Success		302
+//	@Router			/api/v1/auth/strava/login [get]
 func (a *Auth) StravaLogin(w http.ResponseWriter, r *http.Request) {
 	state, err := randomToken()
 	if err != nil {
@@ -75,6 +82,17 @@ func (a *Auth) StravaLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 // StravaCallback finishes the sign-in and hands the frontend a one-time code.
+//
+//	@Id				StravaCallback
+//	@Summary		Strava sign-in callback
+//	@Description	Strava sends the browser here. Redirects to the app's /auth/callback?code=<one-time code>, or to /login?error=<reason>.
+//	@Tags			Auth
+//	@Param			state	query	string	true	"CSRF state from the login redirect"
+//	@Param			code	query	string	false	"Authorization code"
+//	@Param			scope	query	string	false	"Scopes the athlete granted"
+//	@Param			error	query	string	false	"Set when the athlete refused"
+//	@Success		302
+//	@Router			/api/v1/auth/strava/callback [get]
 // Every failure redirects to the login page with an error code it can explain.
 func (a *Auth) StravaCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -129,7 +147,7 @@ func (a *Auth) StravaCallback(w http.ResponseWriter, r *http.Request) {
 		zap.L().Info("New rider signed up", zap.String("user", user.ID.String()))
 	}
 
-	jwtToken, err := a.issueToken(user.ID)
+	jwtToken, err := a.issueToken(user.ID, user.MustChangePassword)
 	if err != nil {
 		a.toLogin(w, r, "failed")
 		return
@@ -143,17 +161,28 @@ func (a *Auth) StravaCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, a.appURL+"/auth/callback?code="+url.QueryEscape(ticket), http.StatusFound)
 }
 
-type exchangeRequest struct {
-	Code string `json:"code"`
+type ExchangeRequest struct {
+	Code string `json:"code" validate:"required"`
 }
 
-type exchangeResponse struct {
-	Token string `json:"token"`
+type ExchangeResponse struct {
+	Token string `json:"token" validate:"required"`
 }
 
 // Exchange trades the one-time code from the callback redirect for the JWT.
+//
+//	@Id			Exchange
+//	@Summary	Trade the one-time code for a session
+//	@Tags		Auth
+//	@Accept		json
+//	@Produce	json
+//	@Param		request	body		ExchangeRequest	true	"One-time code"
+//	@Success	200		{object}	ExchangeResponse
+//	@Failure	400		"No code"
+//	@Failure	401		"Unknown, used or expired code"
+//	@Router		/api/v1/auth/exchange [post]
 func (a *Auth) Exchange(w http.ResponseWriter, r *http.Request) {
-	var req exchangeRequest
+	var req ExchangeRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil || req.Code == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -163,8 +192,7 @@ func (a *Auth) Exchange(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(exchangeResponse{Token: token})
+	writeJSON(w, ExchangeResponse{Token: token})
 }
 
 func (a *Auth) identity(ath athlete, tok *oauth2.Token, scope string) (users.Identity, error) {
@@ -188,4 +216,9 @@ func (a *Auth) identity(ath athlete, tok *oauth2.Token, scope string) (users.Ide
 
 func (a *Auth) toLogin(w http.ResponseWriter, r *http.Request, reason string) {
 	http.Redirect(w, r, a.appURL+"/login?error="+reason, http.StatusFound)
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
 }

@@ -1,14 +1,17 @@
 import { Injectable, inject } from '@angular/core';
-import { httpResource } from '@angular/common/http';
+import { rxResource } from '@angular/core/rxjs-interop';
 
-import { environment } from '@environments/environment';
+import { UserService } from '@core/api';
 import { Session } from './session';
-import { User } from './user';
 
 /** The signed-in rider, loaded once per session. */
 @Injectable({ providedIn: 'root' })
 export class CurrentUser {
   private readonly session = inject(Session);
+  private readonly api = inject(UserService);
 
-  readonly user = httpResource<User>(() => (this.session.signedIn() ? `${environment.apiUrl}/api/v1/user/me` : undefined));
+  readonly user = rxResource({
+    params: () => (this.session.signedIn() ? this.session.token() : undefined),
+    stream: () => this.api.getMe(),
+  });
 }
