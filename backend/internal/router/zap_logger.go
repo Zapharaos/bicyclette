@@ -19,7 +19,7 @@ var (
 	sugaredLogFormat = `[%s] "%s %s %s" from %s - %s %dB in %s`
 )
 
-// zapChiLogger is a Chi middleware that logs each request recived using
+// zapChiLogger is a Chi middleware that logs each request received using
 // the provided Zap logger, sugared or not.
 // Provide a name if you want to set the caller (`.Named()`)
 // otherwise leave blank.

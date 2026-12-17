@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/admin"
 	"github.com/Zapharaos/bicyclette/backend/internal/app"
@@ -55,6 +56,8 @@ func main() {
 	srv := &http.Server{
 		Addr:    fmt.Sprintf("%s:%d", viper.GetString("server.host"), viper.GetInt("server.port")),
 		Handler: r.Router,
+		// Slow clients must not hold connections open forever (Slowloris).
+		ReadHeaderTimeout: 10 * time.Second,
 	}
 
 	done := make(chan os.Signal, 1)

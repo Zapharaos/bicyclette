@@ -206,7 +206,7 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 			fail(reason, err)
 			return
 		}
-		http.Redirect(w, r, a.appURL+"/settings?linked="+provider, http.StatusFound)
+		http.Redirect(w, r, a.appURL+"/settings?linked="+url.QueryEscape(provider), http.StatusFound)
 		return
 	}
 

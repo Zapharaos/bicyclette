@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"log"
 	"os"
 	"sort"
@@ -17,7 +18,7 @@ const (
 )
 
 // devDefaults maps each signing/encryption secret to its insecure placeholder value.
-var devDefaults = map[string]string{
+var devDefaults = map[string]string{ //nolint:gosec // known placeholders, refused in production
 	"auth.jwt_signing_key":      "dev-auth-key-CHANGE-THIS-IN-PRODUCTION",
 	"auth.token_encryption_key": "ZGV2LXRva2VuLWtleS1DSEFOR0UtSU4tUFJPRC0wMDA=",
 }
@@ -98,7 +99,7 @@ func initializeConfig() {
 
 		// Merge production config (non-fatal if not found)
 		if err := viper.MergeInConfig(); err != nil {
-			if _, ok := err.(viper.ConfigFileNotFoundError); ok {
+			if errors.As(err, new(viper.ConfigFileNotFoundError)) {
 				log.Printf("Production config file %s.yaml not found, using base config only", envConfigName)
 			} else {
 				log.Printf("Error reading production config %s.yaml: %s", envConfigName, err)
@@ -107,7 +108,7 @@ func initializeConfig() {
 			log.Printf("Loaded production config: %s.yaml", envConfigName)
 		}
 	} else {
-		log.Printf("Using default config.yaml (APP_ENV=%s)", env)
+		log.Printf("Using default config.yaml (APP_ENV=%q)", env) //nolint:gosec // the operator sets APP_ENV, not a client
 	}
 
 	// Environment variables override nested keys: logger.production → BICYCLETTE_LOGGER_PRODUCTION
