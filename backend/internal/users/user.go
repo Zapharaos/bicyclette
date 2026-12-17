@@ -14,7 +14,12 @@ type User struct {
 	DisplayName string    `db:"display_name" json:"displayName"`
 	AvatarURL   string    `db:"avatar_url" json:"avatarUrl"`
 	Email       *string   `db:"email" json:"email"`
-	CreatedAt   time.Time `db:"created_at" json:"createdAt"`
+	Username    *string   `db:"username" json:"username"`
+	// HasPassword: the account can sign in with username and password.
+	HasPassword bool `db:"has_password" json:"hasPassword"`
+	// MustChangePassword: the password is a known default (admin/admin) and must be replaced first.
+	MustChangePassword bool      `db:"must_change_password" json:"mustChangePassword"`
+	CreatedAt          time.Time `db:"created_at" json:"createdAt"`
 }
 
 // Identity links a user to an account at a provider. Tokens are already encrypted;
@@ -42,6 +47,12 @@ type Store interface {
 	Create(ctx context.Context, u User, id Identity) (User, error)
 	// RecordLogin fills a missing avatar and refreshes the identity tokens of a returning user.
 	RecordLogin(ctx context.Context, u User, id Identity) error
+	// FindByUsername returns the user with this username, ignoring case, and its password hash.
+	FindByUsername(ctx context.Context, username string) (User, []byte, bool, error)
+	// PasswordHash returns the user's password hash, nil when the account has no password.
+	PasswordHash(ctx context.Context, id uuid.UUID) ([]byte, error)
+	// SetPassword stores a new password hash and lifts the must-change flag.
+	SetPassword(ctx context.Context, id uuid.UUID, hash []byte) error
 	// Link adds an identity to an existing user.
 	Link(ctx context.Context, id Identity) error
 	// Unlink removes the user's identity at provider.

@@ -8,6 +8,9 @@ export interface User {
   displayName: string;
   avatarUrl: string;
   email: string | null;
+  username: string | null;
+  hasPassword: boolean;
+  mustChangePassword: boolean;
   createdAt: string;
   identities: Identity[];
   /** What the rider's roles allow; "*" allows everything. */
@@ -23,4 +26,6 @@ export function can(permissions: readonly string[] | undefined, permission: stri
 export interface AuthConfig {
   signIn: { id: string; name: string }[];
   linkable: string[];
+  /** The username and password form is offered. */
+  password: boolean;
 }

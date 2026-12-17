@@ -220,7 +220,7 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	jwtToken, err := a.issueToken(user.ID)
+	jwtToken, err := a.issueToken(user.ID, user.MustChangePassword)
 	if err != nil {
 		fail("failed", err)
 		return
@@ -352,6 +352,9 @@ func (a *Auth) Unlink(w http.ResponseWriter, r *http.Request) {
 	if !linked {
 		w.WriteHeader(http.StatusNotFound)
 		return
+	}
+	if hash, err := a.users.PasswordHash(r.Context(), userID); err == nil && hash != nil {
+		remaining = true
 	}
 	if !remaining {
 		w.WriteHeader(http.StatusConflict) // it is the rider's last way in

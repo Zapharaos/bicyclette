@@ -189,6 +189,8 @@ type PublicProvider struct {
 type PublicConfig struct {
 	SignIn   []PublicProvider `json:"signIn"`
 	Linkable []string         `json:"linkable"`
+	// Password: the username and password form is always offered (the default admin uses it).
+	Password bool `json:"password"`
 }
 
 // Config answers the sign-in options (public: the login page needs it).
@@ -199,7 +201,7 @@ func (a *Auth) Config(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	cfg := PublicConfig{SignIn: []PublicProvider{}, Linkable: []string{}}
+	cfg := PublicConfig{SignIn: []PublicProvider{}, Linkable: []string{}, Password: true}
 	if s.signInEnabled(providerOIDC) {
 		name := s.OIDC.ProviderName
 		if name == "" {

@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 
-import { signedIn, signedOut } from '@core/auth/auth.guard';
+import { passwordChanged, signedIn, signedOut } from '@core/auth/auth.guard';
 import { Shell } from '@pages/shell/shell';
 
 export const routes: Routes = [
@@ -16,9 +16,15 @@ export const routes: Routes = [
     loadComponent: () => import('@pages/auth-callback/auth-callback').then((m) => m.AuthCallback),
   },
   {
+    path: 'change-password',
+    title: 'Choose a password · Bicyclette',
+    canMatch: [signedIn],
+    loadComponent: () => import('@pages/change-password/change-password').then((m) => m.ChangePassword),
+  },
+  {
     path: '',
     component: Shell,
-    canMatch: [signedIn],
+    canMatch: [signedIn, passwordChanged],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'ride' },
       { path: 'ride', title: 'Ride · Bicyclette', loadComponent: () => import('@pages/ride/ride').then((m) => m.Ride) },

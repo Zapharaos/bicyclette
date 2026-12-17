@@ -25,6 +25,16 @@
     <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="signingOut()" (click)="signOut()">{{ signingOut() ? 'Signing out…' : 'Sign out' }}</button>
   </section>
 
+  @if (user.value()?.hasPassword) {
+    <section class="mt-8 flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-5" aria-labelledby="password-title">
+      <div class="min-w-0 flex-1">
+        <h2 id="password-title" class="font-semibold">Password</h2>
+        <p class="text-sm text-ink-muted">You sign in as {{ user.value()?.username }}.</p>
+      </div>
+      <a routerLink="/change-password" class="btn-quiet">Change password</a>
+    </section>
+  }
+
   <section class="mt-8" aria-labelledby="methods-title">
     <h2 id="methods-title" class="font-display text-2xl font-semibold uppercase">Sign-in methods</h2>
     <p class="mt-1 text-ink-muted">Link Strava to upload your rides there and to sign in with it.</p>

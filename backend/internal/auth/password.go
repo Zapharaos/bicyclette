@@ -1,0 +1,113 @@
+package auth
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
+)
+
+const (
+	bcryptCost        = 12
+	minPasswordLength = 10
+)
+
+// dummyHash is compared when the username is unknown, so a wrong username and a
+// wrong password take the same time and nobody can probe which usernames exist.
+var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("bicyclette-dummy-password"), bcryptCost)
+
+type passwordLogin struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type tokenResponse struct {
+	Token              string `json:"token"`
+	MustChangePassword bool   `json:"mustChangePassword"`
+}
+
+// PasswordLogin signs in with username and password. There is no redirect to a provider, so
+// the JWT comes straight back. Brute force is slowed by bcrypt and the /auth rate limit.
+func (a *Auth) PasswordLogin(w http.ResponseWriter, r *http.Request) {
+	var in passwordLogin
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil || in.Username == "" || in.Password == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	user, hash, found, err := a.users.FindByUsername(r.Context(), strings.TrimSpace(in.Username))
+	if err != nil {
+		zap.L().Error("PasswordLogin", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		hash = dummyHash
+	}
+	if bcrypt.CompareHashAndPassword(hash, []byte(in.Password)) != nil || !found {
+		http.Error(w, "invalid-credentials", http.StatusUnauthorized)
+		return
+	}
+	token, err := a.issueToken(user.ID, user.MustChangePassword)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, tokenResponse{Token: token, MustChangePassword: user.MustChangePassword})
+}
+
+type passwordChange struct {
+	Current string `json:"current"`
+	New     string `json:"new"`
+}
+
+// ChangePassword replaces the signed-in rider's password. The token used is revoked and a
+// new one returned, so a session opened with the default password does not outlive it.
+func (a *Auth) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	var in passwordChange
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	s := r.Context().Value(ctxKey{}).(session)
+	hash, err := a.users.PasswordHash(r.Context(), s.userID)
+	if err != nil {
+		zap.L().Error("ChangePassword", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if hash == nil {
+		http.Error(w, "no-password", http.StatusConflict) // signs in with SSO or Strava only
+		return
+	}
+	if bcrypt.CompareHashAndPassword(hash, []byte(in.Current)) != nil {
+		http.Error(w, "invalid-credentials", http.StatusUnauthorized)
+		return
+	}
+	// bcrypt reads at most 72 bytes; longer would be silently cut.
+	if n := utf8.RuneCountInString(in.New); n < minPasswordLength || len(in.New) > 72 || in.New == in.Current {
+		http.Error(w, "password-too-weak", http.StatusBadRequest)
+		return
+	}
+	newHash, err := bcrypt.GenerateFromPassword([]byte(in.New), bcryptCost)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if err := a.users.SetPassword(r.Context(), s.userID, newHash); err != nil {
+		zap.L().Error("ChangePassword: store", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if err := a.users.RevokeToken(r.Context(), s.jti, s.expiresAt); err != nil {
+		zap.L().Error("ChangePassword: revoke", zap.Error(err))
+	}
+	token, err := a.issueToken(s.userID, false)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, tokenResponse{Token: token})
+}
