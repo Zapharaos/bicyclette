@@ -25,16 +25,22 @@ type StravaSettings struct {
 	SignUp bool
 }
 
-// OIDCSettings configures one OpenID Connect provider (tinyauth, Authelia, Keycloak…).
+// OIDCSettings configures one OpenID Connect provider (Authelia, Authentik, Keycloak, tinyauth, Google…).
 type OIDCSettings struct {
 	Enabled              bool     `json:"enabled"`
 	ProviderName         string   `json:"providerName"`
+	IconURL              string   `json:"iconUrl"`
 	IssuerURL            string   `json:"issuerUrl"`
 	ClientID             string   `json:"clientId"`
 	ClientSecret         string   `json:"-"`
 	RedirectURL          string   `json:"redirectUrl"`
 	Scopes               []string `json:"scopes"`
 	RequireVerifiedEmail bool     `json:"requireVerifiedEmail"`
+	// RolesClaim is where the ID token lists the person's roles or groups ("groups",
+	// "realm_access.roles"; `\.` for a literal dot).
+	RolesClaim string `json:"rolesClaim"`
+	// AllowedRoles: when set, only people with one of these provider roles may sign in.
+	AllowedRoles []string `json:"allowedRoles"`
 }
 
 // SettingsFromConfig reads the auth.* configuration.
@@ -49,14 +55,27 @@ func SettingsFromConfig() Settings {
 		OIDC: OIDCSettings{
 			Enabled:              viper.GetBool("auth.oidc.enabled"),
 			ProviderName:         viper.GetString("auth.oidc.provider_name"),
+			IconURL:              iconURL(viper.GetString("auth.oidc.icon_url")),
 			IssuerURL:            strings.TrimRight(viper.GetString("auth.oidc.issuer_url"), "/"),
 			ClientID:             viper.GetString("auth.oidc.client_id"),
 			ClientSecret:         viper.GetString("auth.oidc.client_secret"),
 			RedirectURL:          viper.GetString("auth.oidc.redirect_url"),
 			Scopes:               viper.GetStringSlice("auth.oidc.scopes"),
 			RequireVerifiedEmail: viper.GetBool("auth.oidc.require_verified_email"),
+			RolesClaim:           viper.GetString("auth.oidc.roles_claim"),
+			AllowedRoles:         viper.GetStringSlice("auth.oidc.allowed_roles"),
 		},
 	}
+}
+
+// iconURL keeps only http(s) and inline image URLs: anything else (javascript:…) is dropped.
+func iconURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	lower := strings.ToLower(raw)
+	if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "data:image/") {
+		return raw
+	}
+	return ""
 }
 
 func (o OIDCSettings) usable() bool {
@@ -94,6 +113,8 @@ func (s Settings) signUpEnabled(provider string) bool {
 type PublicProvider struct {
 	ID   string `json:"id" validate:"required"`
 	Name string `json:"name" validate:"required"`
+	// IconURL is shown on the button when set.
+	IconURL string `json:"iconUrl,omitempty"`
 }
 
 // PublicConfig tells the frontend which providers to offer.
@@ -117,9 +138,9 @@ func (a *Auth) Config(w http.ResponseWriter, _ *http.Request) {
 	if a.settings.signInEnabled(providerOIDC) {
 		name := a.settings.OIDC.ProviderName
 		if name == "" {
-			name = "SSO"
+			name = "single sign-on"
 		}
-		cfg.SignIn = append(cfg.SignIn, PublicProvider{ID: providerOIDC, Name: name})
+		cfg.SignIn = append(cfg.SignIn, PublicProvider{ID: providerOIDC, Name: name, IconURL: a.settings.OIDC.IconURL})
 	}
 	if a.settings.signInEnabled(providerStrava) {
 		cfg.SignIn = append(cfg.SignIn, PublicProvider{ID: providerStrava, Name: "Strava"})

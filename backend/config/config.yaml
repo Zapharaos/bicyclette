@@ -120,14 +120,16 @@ auth:
     # Default value: true
     enabled: true
 
-  # Single sign-on with one OpenID Connect provider: tinyauth, Authelia, Authentik, Keycloak, Google…
+  # Single sign-on with any OpenID Connect provider: Authelia, Authentik, Keycloak, Zitadel, tinyauth, Google…
   # The provider must expose discovery (<issuer_url>/.well-known/openid-configuration).
   # An existing account with the same verified email is linked on first sign-in.
   oidc:
     # Default value: false
     enabled: false
-    # Name on the login button ("Sign in with <provider_name>"). Default value: "Tinyauth"
-    provider_name: "Tinyauth"
+    # Name on the login button ("Sign in with <provider_name>"). Default value: "" (single sign-on)
+    provider_name: ""
+    # Image on the login button: an https:// URL or a data:image/… URL. Default value: ""
+    icon_url: ""
     # Example: "https://auth.example.com"
     issuer_url: ""
     client_id: ""
@@ -139,9 +141,14 @@ auth:
     # Scopes asked on top of "openid email profile". Default value: []
     scopes: []
     # Only trust addresses the provider marks email_verified. Turn off for a provider
-    # backed by your own directory (tinyauth + LDAP) that does not send the claim.
+    # backed by your own directory (LDAP) that does not send the claim.
     # Default value: true
     require_verified_email: true
+    # Where the ID token lists the person's roles or groups: "groups" (Authelia, Authentik,
+    # tinyauth; add "groups" to scopes), "realm_access.roles" (Keycloak). Default value: ""
+    roles_claim: ""
+    # Only people with one of these provider roles may sign in. Default value: [] (anyone)
+    allowed_roles: []
 
   # Sign in with Strava. Create an API application at https://www.strava.com/settings/api
   # with "Authorization Callback Domain" set to the host of redirect_url.

@@ -10,6 +10,10 @@
 
 
 export interface AuthPublicProvider { 
+    /**
+     * IconURL is shown on the button when set.
+     */
+    iconUrl?: string;
     id: string;
     name: string;
 }

@@ -440,10 +440,29 @@ func TestOIDCMatchesVerifiedEmailOnly(t *testing.T) {
 
 func TestOIDCRequireVerifiedEmailOff(t *testing.T) {
 	e := newTestAuth(t, map[string]any{"auth.oidc.require_verified_email": false})
-	delete(e.oidc.claims, "email_verified") // tinyauth + LDAP may not send it
+	delete(e.oidc.claims, "email_verified") // a provider backed by LDAP may not send it
 	_, sess := e.token(t, e.signIn(t, providerOIDC, ""))
 	if u := e.store.users[sess.userID]; u.Email == nil {
 		t.Fatal("trusted email not stored")
+	}
+}
+
+func TestOIDCAllowedRoles(t *testing.T) {
+	e := newTestAuth(t, map[string]any{"auth.oidc.roles_claim": "realm_access.roles", "auth.oidc.allowed_roles": []string{"riders"}})
+	e.oidc.claims["realm_access"] = map[string]any{"roles": []any{"staff"}}
+	if loc := e.signIn(t, providerOIDC, ""); loc.Query().Get("error") != "role-denied" {
+		t.Fatalf("without the role: redirected to %s", loc)
+	}
+	e.oidc.claims["realm_access"] = map[string]any{"roles": []any{"staff", "riders"}}
+	e.token(t, e.signIn(t, providerOIDC, ""))
+}
+
+func TestClaimRoles(t *testing.T) {
+	claims := map[string]any{"groups": "a, b", "x.y": []any{"c"}, "realm_access": map[string]any{"roles": []any{"d", 1}}}
+	for path, want := range map[string]string{"groups": "a,b", `x\.y`: "c", "realm_access.roles": "d", "missing": "", "": ""} {
+		if got := strings.Join(claimRoles(claims, path), ","); got != want {
+			t.Errorf("claimRoles(%q) = %q, want %q", path, got, want)
+		}
 	}
 }
 

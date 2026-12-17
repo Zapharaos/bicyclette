@@ -12,7 +12,12 @@
 
     <div class="mt-8 flex flex-col items-start gap-4">
       @if (sso(); as provider) {
-        <a [href]="loginUrl('oidc')" class="btn-go">Sign in with {{ provider.name }}</a>
+        <a [href]="loginUrl('oidc')" class="btn-go inline-flex items-center gap-2">
+          @if (provider.iconUrl) {
+            <img [src]="provider.iconUrl" alt="" width="20" height="20" class="size-5 object-contain" />
+          }
+          Sign in with {{ provider.name }}
+        </a>
       }
       @if (strava()) {
         <!-- Strava's official button (brand guidelines 1.1), unmodified, at its 48px height. -->

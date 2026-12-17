@@ -1,4 +1,4 @@
-// Package auth signs riders in with Strava or an OpenID Connect provider (tinyauth,
+// Package auth signs riders in with Strava or an OpenID Connect provider (Authelia,
 // Authelia, Keycloak…) and protects the API with JWTs.
 //
 // Flow (backend-driven, like purch and fihub): the browser goes to
@@ -85,6 +85,8 @@ type externalAccount struct {
 	profile  users.User
 	// emailVerified: the provider vouches for profile.Email, so it may match an existing account.
 	emailVerified bool
+	// roles the provider gives the person (OIDC roles claim).
+	roles []string
 }
 
 // Login redirects the browser to the provider's sign-in page.

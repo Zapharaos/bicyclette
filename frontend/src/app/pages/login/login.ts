@@ -12,6 +12,7 @@ const ERRORS: Record<string, string> = {
   denied: 'Access was not granted. Sign in again and choose Authorize.',
   'signups-closed': 'No Bicyclette account uses this sign-in, and new accounts cannot be created with it. Sign in another way, or ask the owner of this Bicyclette.',
   'provider-disabled': 'This way of signing in is turned off. Choose another one.',
+  'role-denied': 'Your account at the sign-in provider is not allowed to use this Bicyclette. Ask its owner for access.',
   'provider-unavailable': 'The sign-in provider could not be reached. Try again in a moment.',
   expired: 'Your sign-in expired. Sign in again.',
   failed: 'Signing you in failed. Try again in a moment.',

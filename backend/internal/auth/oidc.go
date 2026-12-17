@@ -94,10 +94,15 @@ func (c *oidcClient) account(ctx context.Context, s OIDCSettings, code string, f
 		}
 	}
 
+	roles := claimRoles(claims, s.RolesClaim)
+	if len(s.AllowedRoles) > 0 && !slices.ContainsFunc(s.AllowedRoles, func(r string) bool { return slices.Contains(roles, r) }) {
+		return externalAccount{}, reasonError("role-denied")
+	}
+
 	email, _ := claims["email"].(string)
 	verified, _ := claims["email_verified"].(bool)
 	if !s.RequireVerifiedEmail && email != "" {
-		verified = true // the admin trusts this provider's addresses (e.g. tinyauth backed by your own LDAP)
+		verified = true // the admin trusts this provider's addresses (e.g. one backed by your own LDAP)
 	}
 	name := firstString(claims, "name", "preferred_username", "nickname")
 	if name == "" {
@@ -113,7 +118,40 @@ func (c *oidcClient) account(ctx context.Context, s OIDCSettings, code string, f
 		identity:      users.Identity{Provider: providerOIDC, Subject: idToken.Subject},
 		profile:       users.User{DisplayName: name, AvatarURL: picture, Email: emailPtr},
 		emailVerified: verified,
+		roles:         roles,
 	}, nil
+}
+
+// claimRoles reads the roles at a claim path ("groups", "realm_access.roles", `\.` for a
+// literal dot). The value may be a list or a comma-separated string.
+func claimRoles(claims map[string]any, path string) []string {
+	if path == "" {
+		return nil
+	}
+	var value any = claims
+	for _, key := range strings.Split(strings.ReplaceAll(path, `\.`, "\x00"), ".") {
+		m, ok := value.(map[string]any)
+		if !ok {
+			return nil
+		}
+		value = m[strings.ReplaceAll(key, "\x00", ".")]
+	}
+	var roles []string
+	switch v := value.(type) {
+	case []any:
+		for _, item := range v {
+			if role, ok := item.(string); ok && role != "" {
+				roles = append(roles, role)
+			}
+		}
+	case string:
+		for _, role := range strings.Split(v, ",") {
+			if role = strings.TrimSpace(role); role != "" {
+				roles = append(roles, role)
+			}
+		}
+	}
+	return roles
 }
 
 func firstString(claims map[string]any, keys ...string) string {
