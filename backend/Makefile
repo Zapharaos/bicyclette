@@ -16,7 +16,7 @@ GO_OPT=GOPROXY=$(GOPROXY) GOINSECURE=$(GOINSECURE) GONOSUMDB=$(GONOSUMDB) GOSUMD
 
 # Docker
 DOCKER_COMPOSE = docker compose
-DOCKER_FILE = docker-compose.dev.yml
+DOCKER_FILE = docker-compose.yml
 DOCKER_IMAGE ?= $(APP):$(TAG)
 
 # Help command to display usage

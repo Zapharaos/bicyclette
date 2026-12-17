@@ -11,7 +11,6 @@ package auth
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -51,11 +50,7 @@ type Auth struct {
 
 // New builds Auth from the auth.* settings; switches saved in the admin panel (settings) apply on top.
 func New(store users.Store, settings SettingStore) (*Auth, error) {
-	key, err := base64.StdEncoding.DecodeString(viper.GetString("auth.token_encryption_key"))
-	if err != nil {
-		return nil, errors.New("auth.token_encryption_key must be base64")
-	}
-	s, err := newSealer(key)
+	s, err := newSealer(viper.GetString("auth.token_encryption_key"))
 	if err != nil {
 		return nil, err
 	}

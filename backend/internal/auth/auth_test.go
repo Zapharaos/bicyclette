@@ -209,7 +209,7 @@ func newTestAuth(t *testing.T, override map[string]any) *testEnv {
 		"app.base_url":                     "http://app.test",
 		"auth.jwt_signing_key":             "test-signing-key-test-signing-key",
 		"auth.jwt_ttl":                     "1h",
-		"auth.token_encryption_key":        "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
+		"auth.token_encryption_key":        "test-token-encryption-key-test-token-key",
 		"auth.registration.enabled":        true,
 		"auth.strava.sign_in":              true,
 		"auth.strava.sign_up":              true,
