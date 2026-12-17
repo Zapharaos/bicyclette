@@ -38,6 +38,9 @@ model/routes-point.ts
 model/routes-ride-input.ts
 model/routes-ride.ts
 model/routes-route.ts
+model/routes-step-input.ts
+model/routes-step.ts
+model/routes-strava-upload.ts
 model/routes-summary.ts
 model/users-identity.ts
 param.ts

@@ -23,6 +23,10 @@ export interface RoutesRideInput {
     maxHrBpm: number;
     maxPowerW: number;
     routeId: string;
+    /**
+     * Samples, one a second: [unix seconds, lat, lon, ele, distance m, power W, cadence rpm, hr bpm, part]. Part is the step: it starts at 1 and grows at each pause the rider kept apart.
+     */
+    samples?: Array<Array<number>>;
     startedAt: string;
 }
 

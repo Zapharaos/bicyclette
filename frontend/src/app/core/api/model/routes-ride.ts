@@ -21,6 +21,10 @@ export interface RoutesRide {
     id: string;
     maxHrBpm: number;
     maxPowerW: number;
+    /**
+     * Parts the ride was ridden in; 0 for rides recorded before samples were kept (no export).
+     */
+    parts: number;
     routeId?: string;
     routeName: string;
     startedAt: string;

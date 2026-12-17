@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 
 import { RidesService } from '@core/api';
@@ -27,13 +27,15 @@ import { RideList } from './ride-list';
             }
           </dl>
         }
-        <app-ride-list class="mt-6 block" [rides]="list" />
+        <app-ride-list class="mt-6 block" [rides]="list" [openExport]="export()" />
       }
     </main>
   `,
 })
 export class Rides {
   private readonly api = inject(RidesService);
+  /** ?export= after a ride is saved: its export sheet opens. */
+  readonly export = input<string>();
   protected readonly rides = rxResource({ stream: () => this.api.listRides() });
   protected readonly totals = computed(() => {
     const list = this.rides.value() ?? [];

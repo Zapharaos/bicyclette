@@ -22,5 +22,8 @@ export * from './routes-point';
 export * from './routes-ride';
 export * from './routes-ride-input';
 export * from './routes-route';
+export * from './routes-step';
+export * from './routes-step-input';
+export * from './routes-strava-upload';
 export * from './routes-summary';
 export * from './users-identity';

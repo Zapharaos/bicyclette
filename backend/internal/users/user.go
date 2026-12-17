@@ -49,6 +49,8 @@ type Store interface {
 	Link(ctx context.Context, id Identity) error
 	// Unlink removes the user's identity at provider.
 	Unlink(ctx context.Context, userID uuid.UUID, provider string) error
+	// Identity returns the user's identity at provider, with its tokens.
+	Identity(ctx context.Context, userID uuid.UUID, provider string) (Identity, bool, error)
 	// Identities lists the providers the user can sign in with.
 	Identities(ctx context.Context, userID uuid.UUID) ([]Identity, error)
 	// FindByUsername returns the user with this username, ignoring case, and its password hash.

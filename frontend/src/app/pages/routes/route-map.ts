@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, effect, inject, input, OnDestroy } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, effect, input, OnDestroy, signal, viewChild } from '@angular/core';
+import { LucideLocateFixed, LucideMaximize2, LucideMinimize2, LucideMinus, LucidePlus } from '@lucide/angular';
 
 import * as L from 'leaflet';
 
@@ -11,37 +12,86 @@ const INK = 'oklch(0.96 0.012 200)';
 @Component({
   selector: 'app-route-map',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block h-80 overflow-hidden rounded-2xl border border-line md:h-[28rem]', role: 'region', 'aria-label': 'Map of the route' },
-  template: '',
+  imports: [LucidePlus, LucideMinus, LucideLocateFixed, LucideMaximize2, LucideMinimize2],
+  host: {
+    class: 'relative block h-80 overflow-hidden rounded-2xl border border-line md:h-[28rem]',
+    role: 'region',
+    'aria-label': 'Map of the route',
+    '(document:fullscreenchange)': 'onFullscreen()',
+  },
+  template: `
+    <div #box class="relative h-full w-full bg-ground">
+      <div #canvas class="absolute inset-0"></div>
+      <!-- Light buttons on the dark map, so they stand out from both the tiles and the app. -->
+      <div class="absolute top-3 right-3 z-[1000] flex flex-col gap-2">
+        <div class="tools">
+          <button type="button" aria-label="Zoom in" title="Zoom in" (click)="map?.zoomIn()"><svg lucidePlus class="size-5" aria-hidden="true"></svg></button>
+          <button type="button" aria-label="Zoom out" title="Zoom out" (click)="map?.zoomOut()"><svg lucideMinus class="size-5" aria-hidden="true"></svg></button>
+        </div>
+        <div class="tools">
+          <button type="button" aria-label="Show the whole route" title="Show the whole route" (click)="fit()"><svg lucideLocateFixed class="size-5" aria-hidden="true"></svg></button>
+        </div>
+        @if (canFullscreen) {
+          <div class="tools">
+            <button type="button" [attr.aria-label]="fullscreen() ? 'Leave full screen' : 'Full screen'" [title]="fullscreen() ? 'Leave full screen' : 'Full screen'" (click)="toggleFullscreen()">
+              @if (fullscreen()) { <svg lucideMinimize2 class="size-5" aria-hidden="true"></svg> } @else { <svg lucideMaximize2 class="size-5" aria-hidden="true"></svg> }
+            </button>
+          </div>
+        }
+      </div>
+    </div>
+  `,
+  styles: `
+    .tools {
+      display: flex; flex-direction: column; overflow: hidden; border-radius: 0.875rem;
+      background: var(--color-ink); color: var(--color-ground); box-shadow: 0 6px 20px oklch(0 0 0 / 0.45);
+    }
+    .tools button { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; transition: background 0.15s; }
+    .tools button + button { border-top: 1px solid oklch(0 0 0 / 0.12); }
+    .tools button:hover { background: var(--color-go); }
+    .tools button:active { background: oklch(0.75 0.19 132); }
+  `,
 })
 export class RouteMap implements OnDestroy {
   readonly points = input.required<Point[]>();
   readonly cursor = input<number | null>(null);
+  /** Metres ridden: that stretch is drawn bright, the rest of the route dimmed. */
+  readonly ridden = input<number | null>(null);
 
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  private map?: L.Map;
+  protected readonly box = viewChild.required<ElementRef<HTMLElement>>('box');
+  private readonly mapEl = viewChild.required<ElementRef<HTMLElement>>('canvas');
+  protected map?: L.Map;
+  private bounds?: L.LatLngBounds;
+  protected readonly fullscreen = signal(false);
+  protected readonly canFullscreen = typeof document !== 'undefined' && document.fullscreenEnabled;
   private marker?: L.CircleMarker;
   private resize?: ResizeObserver;
 
   constructor() {
     afterNextRender(() => {
       const latlngs = this.points().map((p) => L.latLng(p.lat, p.lon));
-      this.map = L.map(this.host.nativeElement);
+      this.map = L.map(this.mapEl().nativeElement, { zoomControl: false });
       // OpenStreetMap's own tiles, darkened in styles.css to sit on the night-road ground.
       // shortcut: OSM's free tile server suits one rider; switch to a hosted tile provider if usage grows.
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(this.map);
-      const track = L.polyline(latlngs, { color: GO, weight: 4 }).addTo(this.map);
+      const ridden = this.ridden();
+      const track = L.polyline(latlngs, ridden === null ? { color: GO, weight: 4 } : { color: INK, opacity: 0.35, weight: 4 }).addTo(this.map);
+      if (ridden !== null) {
+        const done = this.points().filter((p) => p.dist <= ridden).map((p) => L.latLng(p.lat, p.lon));
+        if (done.length > 1) L.polyline(done, { color: GO, weight: 5 }).addTo(this.map);
+      }
       L.circleMarker(latlngs[0], { radius: 7, color: INK, fillColor: GO, fillOpacity: 1, weight: 2 }).bindTooltip('Start').addTo(this.map);
       L.circleMarker(latlngs[latlngs.length - 1], { radius: 7, color: GO, fillColor: INK, fillOpacity: 1, weight: 2 })
         .bindTooltip('Finish')
         .addTo(this.map);
-      this.map.fitBounds(track.getBounds(), { padding: [24, 24] });
+      this.bounds = track.getBounds();
+      this.fit();
       // Leaflet measures its box once: tell it when the layout changes it (fonts, sidebar, window).
       this.resize = new ResizeObserver(() => this.map?.invalidateSize());
-      this.resize.observe(this.host.nativeElement);
+      this.resize.observe(this.mapEl().nativeElement);
     });
 
     effect(() => {
@@ -56,6 +106,19 @@ export class RouteMap implements OnDestroy {
       this.marker ??= L.circleMarker([p.lat, p.lon], { radius: 8, color: '#000', fillColor: INK, fillOpacity: 1, weight: 2 });
       this.marker.setLatLng([p.lat, p.lon]).addTo(this.map);
     });
+  }
+
+  protected fit(): void {
+    if (this.bounds) this.map?.fitBounds(this.bounds, { padding: [24, 24] });
+  }
+
+  protected onFullscreen(): void {
+    this.fullscreen.set(document.fullscreenElement === this.box().nativeElement);
+  }
+
+  protected toggleFullscreen(): void {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void this.box().nativeElement.requestFullscreen();
   }
 
   ngOnDestroy(): void {

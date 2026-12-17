@@ -101,4 +101,62 @@ export function loadRideInProgress(): RideInProgress | null {
   }
 }
 
-export const saveRideInProgress = (r: RideInProgress | null) => (r ? localStorage.setItem(RIDE_KEY, JSON.stringify(r)) : localStorage.removeItem(RIDE_KEY));
+export const saveRideInProgress = (r: RideInProgress | null) => {
+  if (r) localStorage.setItem(RIDE_KEY, JSON.stringify(r));
+  else [RIDE_KEY, SAMPLES_KEY].forEach((k) => localStorage.removeItem(k));
+};
+
+/** One second of a ride: [unix s, lat, lon, ele, distance m, power W, cadence rpm, hr bpm, part]. */
+export type Sample = number[];
+const SAMPLES_KEY = 'ride-in-progress-samples';
+
+/** A stretch ridden without a pause. Every pause starts a new step; the rider can merge them back. */
+export interface Step {
+  n: number;
+  /** Unix seconds of its first and last sample. */
+  start: number;
+  end: number;
+  distanceM: number;
+  /** Seconds of riding: one sample a second. */
+  movingS: number;
+  /** Seconds paused before it; 0 for the first step. */
+  pauseBeforeS: number;
+}
+
+export function stepsOf(samples: Sample[]): Step[] {
+  const steps: Step[] = [];
+  let first = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
+    const next = samples[i + 1];
+    if (next && next[8] === s[8]) continue;
+    const prev = steps.at(-1);
+    steps.push({ n: s[8], start: samples[first][0], end: s[0], distanceM: s[4] - samples[first][4], movingS: i - first + 1, pauseBeforeS: prev ? samples[first][0] - prev.end : 0 });
+    first = i + 1;
+  }
+  return steps;
+}
+
+/** Joins step n+1 into step n: the steps after it move down by one. Changes the samples in place. */
+export function mergeSteps(samples: Sample[], n: number): void {
+  for (const s of samples) if (s[8] > n) s[8] -= 1;
+}
+
+/** The samples of step n, renumbered as step 1 of their own. */
+export const stepSamples = (samples: Sample[], n: number): Sample[] => samples.filter((s) => s[8] === n).map((s) => [...s.slice(0, 8), 1]);
+
+export function loadSamples(): Sample[] {
+  try {
+    return JSON.parse(localStorage.getItem(SAMPLES_KEY) ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+export const saveSamples = (s: Sample[]) => {
+  try {
+    localStorage.setItem(SAMPLES_KEY, JSON.stringify(s));
+  } catch {
+    // Storage full: the samples still go to the server at the end, as long as the page stays open.
+  }
+};

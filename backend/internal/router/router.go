@@ -77,6 +77,12 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store) *
 			r.Delete("/routes/{id}", rts.DeleteRoute)
 			r.Get("/rides", rts.ListRides)
 			r.Post("/rides", rts.SaveRide)
+			r.Post("/rides/steps/tcx", routes.ExportStep)
+			r.Post("/rides/steps/strava", routes.UploadStepToStrava(a))
+			r.Get("/rides/{id}/tcx", rts.ExportRide)
+			r.Get("/rides/{id}/steps", rts.ListSteps)
+			r.Post("/rides/{id}/steps/{n}/merge", rts.MergeSteps)
+			r.Post("/rides/{id}/strava", rts.UploadToStrava(a))
 
 			// Admin panel: each route needs its permission.
 			r.Route("/admin", func(r chi.Router) {

@@ -3,11 +3,13 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/users"
+	"github.com/google/uuid"
 	"github.com/spf13/viper"
 	"golang.org/x/oauth2"
 )
@@ -72,4 +74,51 @@ func (a *Auth) stravaAccount(ctx context.Context, s StravaSettings, code, scope 
 		},
 		profile: users.User{DisplayName: strings.TrimSpace(ath.Firstname + " " + ath.Lastname), AvatarURL: ath.Profile},
 	}, nil
+}
+
+// ErrStravaNotLinked: the rider has no Strava account linked, or it holds no tokens.
+var ErrStravaNotLinked = errors.New("strava not linked")
+
+// StravaToken answers a valid Strava access token for the rider, refreshing (and storing)
+// it when it has expired.
+func (a *Auth) StravaToken(ctx context.Context, userID uuid.UUID) (string, error) {
+	id, found, err := a.users.Identity(ctx, userID, providerStrava)
+	if err != nil {
+		return "", err
+	}
+	if !found || id.AccessToken == nil || id.RefreshToken == nil {
+		return "", ErrStravaNotLinked
+	}
+	tok := &oauth2.Token{}
+	if tok.AccessToken, err = a.sealer.open(id.AccessToken); err != nil {
+		return "", err
+	}
+	if tok.RefreshToken, err = a.sealer.open(id.RefreshToken); err != nil {
+		return "", err
+	}
+	if id.TokenExpiresAt != nil {
+		tok.Expiry = *id.TokenExpiresAt
+	}
+	if tok.Valid() {
+		return tok.AccessToken, nil
+	}
+	settings, err := a.current(ctx)
+	if err != nil {
+		return "", err
+	}
+	fresh, err := stravaConfig(settings.Strava).TokenSource(ctx, tok).Token()
+	if err != nil {
+		return "", fmt.Errorf("refresh: %w", err)
+	}
+	if id.AccessToken, err = a.sealer.seal(fresh.AccessToken); err != nil {
+		return "", err
+	}
+	if id.RefreshToken, err = a.sealer.seal(fresh.RefreshToken); err != nil {
+		return "", err
+	}
+	id.TokenExpiresAt = &fresh.Expiry
+	if err := a.users.RecordLogin(ctx, users.User{ID: userID}, id); err != nil {
+		return "", err
+	}
+	return fresh.AccessToken, nil
 }

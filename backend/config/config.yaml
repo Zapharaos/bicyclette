@@ -189,3 +189,5 @@ auth:
     # Strava OAuth endpoints (overridable for tests).
     auth_url: "https://www.strava.com/oauth/authorize"
     token_url: "https://www.strava.com/oauth/token"
+    # Strava API, where rides are uploaded.
+    api_url: "https://www.strava.com/api/v3"

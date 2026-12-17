@@ -1,15 +1,31 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, input, signal } from '@angular/core';
+import { LucideArrowDown, LucideArrowUp, LucideArrowUpDown, LucideChevronRight, LucideFlag, LucideFlagOff } from '@lucide/angular';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 
 import { RoutesRide } from '@core/api';
 import { hoursMinutes, km, metres } from '../routes/route-data';
+import { RideDialog } from './ride-dialog';
+
+type SortKey = 'startedAt' | 'routeName' | 'durationS' | 'distanceM' | 'avgSpeedKmh' | 'avgPowerW' | 'avgHrBpm' | 'avgCadenceRpm' | 'elevationGainM';
+
+const COLUMNS: { key: SortKey; label: string; right?: boolean }[] = [
+  { key: 'startedAt', label: 'Date' },
+  { key: 'routeName', label: 'Route' },
+  { key: 'durationS', label: 'Time', right: true },
+  { key: 'distanceM', label: 'km', right: true },
+  { key: 'avgSpeedKmh', label: 'Avg km/h', right: true },
+  { key: 'avgPowerW', label: 'Avg / max W', right: true },
+  { key: 'avgHrBpm', label: 'Avg / max bpm', right: true },
+  { key: 'avgCadenceRpm', label: 'rpm', right: true },
+  { key: 'elevationGainM', label: '↗ m', right: true },
+];
 
 /** Rides with their performance, newest first; the route name links back to the route. */
 @Component({
   selector: 'app-ride-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, RideDialog, LucideArrowUp, LucideArrowDown, LucideArrowUpDown, LucideFlag, LucideFlagOff, LucideChevronRight],
   template: `
     @if (rides().length === 0) {
       <p class="rounded-2xl border border-line bg-surface p-5 text-ink-muted">No rides yet.</p>
@@ -18,27 +34,35 @@ import { hoursMinutes, km, metres } from '../routes/route-data';
         <table class="w-full text-left tabular-nums">
           <thead class="text-sm text-ink-muted">
             <tr class="border-b border-line">
-              <th scope="col" class="px-4 py-3 font-medium">Date</th>
-              @if (showRoute()) { <th scope="col" class="px-4 py-3 font-medium">Route</th> }
-              <th scope="col" class="px-4 py-3 text-right font-medium">Time</th>
-              <th scope="col" class="px-4 py-3 text-right font-medium">km</th>
-              <th scope="col" class="px-4 py-3 text-right font-medium">Avg km/h</th>
-              <th scope="col" class="px-4 py-3 text-right font-medium">Avg / max W</th>
-              <th scope="col" class="px-4 py-3 text-right font-medium">Avg / max bpm</th>
-              <th scope="col" class="px-4 py-3 text-right font-medium">rpm</th>
-              <th scope="col" class="px-4 py-3 text-right font-medium">↗ m</th>
+              @for (c of columns(); track c.key) {
+                <th scope="col" class="px-2 py-2 font-medium" [class.text-right]="c.right" [attr.aria-sort]="sortKey() === c.key ? (desc() ? 'descending' : 'ascending') : null">
+                  <button type="button" class="sort" [class.flex-row-reverse]="c.right" [class.active]="sortKey() === c.key" (click)="sortBy(c.key)">
+                    {{ c.label }}
+                    @if (sortKey() !== c.key) { <svg lucideArrowUpDown class="size-3.5 opacity-40" aria-hidden="true"></svg> }
+                    @else if (desc()) { <svg lucideArrowDown class="size-3.5" aria-hidden="true"></svg> }
+                    @else { <svg lucideArrowUp class="size-3.5" aria-hidden="true"></svg> }
+                  </button>
+                </th>
+              }
+              <th scope="col" class="w-0 px-2 py-3"><span class="sr-only">Open</span></th>
             </tr>
           </thead>
           <tbody>
-            @for (r of rides(); track r.id) {
-              <tr class="border-b border-line last:border-0">
+            @for (r of sorted(); track r.id) {
+              <tr class="ride-row border-b border-line last:border-0" (click)="selected.set(r)">
                 <td class="px-4 py-3 whitespace-nowrap">
                   {{ r.startedAt | date: 'd MMM y, HH:mm' }}
-                  @if (!r.completed) { <span class="ml-1 text-sm text-ink-muted">(stopped early)</span> }
+                  @if (r.completed) {
+                    <span class="ml-1.5 inline-flex align-[-0.125em] text-go" title="Finished the route"><svg lucideFlag class="size-4" aria-hidden="true"></svg><span class="sr-only">Finished</span></span>
+                  } @else {
+                    <span class="ml-1.5 inline-flex align-[-0.125em] text-ink-muted" title="Stopped before the finish"><svg lucideFlagOff class="size-4" aria-hidden="true"></svg><span class="sr-only">Stopped early</span></span>
+                  }
                 </td>
                 @if (showRoute()) {
                   <td class="px-4 py-3">
-                    @if (r.routeId) { <a [routerLink]="['/routes', r.routeId]" class="underline-offset-4 hover:text-go hover:underline">{{ r.routeName }}</a> } @else { {{ r.routeName }} }
+                    <div class="max-w-64 truncate whitespace-nowrap" [title]="r.routeName">
+                      @if (r.routeId) { <a [routerLink]="['/routes', r.routeId]" (click)="$event.stopPropagation()" class="underline-offset-4 hover:text-go hover:underline">{{ r.routeName }}</a> } @else { {{ r.routeName }} }
+                    </div>
                   </td>
                 }
                 <td class="px-4 py-3 text-right">{{ hoursMinutes(r.durationS) }}</td>
@@ -48,17 +72,79 @@ import { hoursMinutes, km, metres } from '../routes/route-data';
                 <td class="px-4 py-3 text-right">{{ r.avgHrBpm ? round(r.avgHrBpm) + ' / ' + round(r.maxHrBpm) : '–' }}</td>
                 <td class="px-4 py-3 text-right">{{ round(r.avgCadenceRpm) || '–' }}</td>
                 <td class="px-4 py-3 text-right">{{ metres(r.elevationGainM) }}</td>
+                <td class="px-2 py-1 text-right">
+                  <!-- The whole row opens the ride; this button is the keyboard and screen-reader way in. -->
+                  <button type="button" class="open" [attr.aria-label]="'Open the ride of ' + (r.startedAt | date: 'd MMM y, HH:mm')" (click)="$event.stopPropagation(); selected.set(r)">
+                    <svg lucideChevronRight class="size-5" aria-hidden="true"></svg>
+                  </button>
+                </td>
               </tr>
             }
           </tbody>
         </table>
       </div>
     }
+    <app-ride-dialog [ride]="selected()" (closed)="selected.set(null)" />
+  `,
+  styles: `
+    .sort {
+      display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.75rem; padding: 0 0.5rem;
+      border-radius: 0.5rem; white-space: nowrap; transition: background 0.15s, color 0.15s;
+    }
+    .sort:hover { background: var(--color-raised); color: var(--color-ink); }
+    .sort.active { color: var(--color-go); }
+    .ride-row { cursor: pointer; transition: background 0.15s; }
+    .ride-row:hover { background: var(--color-raised); }
+    .ride-row:hover .open { color: var(--color-go); }
+    .open {
+      display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 9999px;
+      color: var(--color-ink-muted); cursor: pointer; transition: color 0.15s;
+    }
   `,
 })
 export class RideList {
   readonly rides = input.required<RoutesRide[]>();
   readonly showRoute = input(true);
+  /** Opens this ride, right after it was saved. */
+  readonly openExport = input<string>();
+
+  /** The ride shown in the dialog. */
+  protected readonly selected = signal<RoutesRide | null>(null);
+
+  constructor() {
+    let opened = false;
+    effect(() => {
+      const ride = this.rides().find((r) => r.id === this.openExport());
+      if (ride && !opened) {
+        opened = true;
+        this.selected.set(ride);
+      }
+    });
+  }
+
+  protected readonly sortKey = signal<SortKey>('startedAt');
+  protected readonly desc = signal(true);
+  protected readonly columns = computed(() =>
+    COLUMNS.filter((c) => this.showRoute() || c.key !== 'routeName'),
+  );
+  protected readonly sorted = computed(() => {
+    const key = this.sortKey();
+    const dir = this.desc() ? -1 : 1;
+    return [...this.rides()].sort((a, b) => {
+      const x = a[key] ?? 0;
+      const y = b[key] ?? 0;
+      return (typeof x === 'string' ? x.localeCompare(String(y)) : Number(x) - Number(y)) * dir;
+    });
+  });
+
+  /** First click sorts biggest (or newest) first, the next one flips it. */
+  protected sortBy(key: SortKey): void {
+    if (this.sortKey() === key) this.desc.update((d) => !d);
+    else {
+      this.sortKey.set(key);
+      this.desc.set(key !== 'routeName');
+    }
+  }
   protected readonly hoursMinutes = hoursMinutes;
   protected readonly km = km;
   protected readonly metres = metres;
