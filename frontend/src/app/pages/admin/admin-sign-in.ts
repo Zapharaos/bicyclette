@@ -51,6 +51,7 @@ export class AdminSignIn {
 
   protected readonly rows: { key: keyof Switches; label: string; help: string; strava: boolean }[] = [
     { key: 'registration', label: 'New accounts', help: 'People without an account can create one when they first sign in.', strava: false },
+    { key: 'oidcSignUp', label: 'New accounts from single sign-on', help: 'Someone your sign-in provider knows gets an account on first sign-in.', strava: false },
     { key: 'stravaSignIn', label: 'Sign in with Strava', help: 'Shows Connect with Strava on the login page. Riders can still link Strava to upload rides.', strava: true },
     { key: 'stravaSignUp', label: 'New accounts from Strava', help: 'Anyone has a Strava account: leave this off to have accounts come from your own sign-in.', strava: true },
   ];
@@ -65,7 +66,7 @@ export class AdminSignIn {
   }
 
   protected save(current: AdminSwitches, key: keyof Switches, value: boolean): void {
-    const next: Switches = { registration: current.registration, stravaSignIn: current.stravaSignIn, stravaSignUp: current.stravaSignUp, [key]: value };
+    const next: Switches = { registration: current.registration, stravaSignIn: current.stravaSignIn, stravaSignUp: current.stravaSignUp, oidcSignUp: current.oidcSignUp, [key]: value };
     this.saving.set(true);
     this.error.set(null);
     this.api.setSignInSwitches(next).subscribe({

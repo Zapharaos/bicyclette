@@ -18,7 +18,7 @@ const SECURITY_HEADERS = {
   // Strict CSP: only our own scripts and self-hosted fonts.
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; " +
-    "img-src 'self' data: blob: https://*.cloudfront.net https://tile.openstreetmap.org; " +
+    "img-src 'self' data: blob: https:; " +
     "connect-src 'self' https://nominatim.openstreetmap.org; object-src 'none'; base-uri 'self'; " +
     "form-action 'self'; frame-ancestors 'none'",
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
