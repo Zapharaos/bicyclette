@@ -83,7 +83,7 @@ const SAVE_SAMPLES_MS = 10_000;
         @if (rivals().length) {
           <ul class="flex flex-wrap gap-x-5 gap-y-1 text-sm tabular-nums" aria-label="Rivals" aria-live="off">
             @for (x of rivals(); track x.id) {
-              <li><span class="font-semibold">{{ x.name }}</span> <span class="text-ink-muted">{{ gapTo(x.distance) }}</span></li>
+              <li><span class="font-semibold">{{ x.name }}</span>&nbsp;<span class="text-ink-muted">{{ gapTo(x.distance) }}</span></li>
             }
           </ul>
         }
@@ -106,7 +106,7 @@ const SAVE_SAMPLES_MS = 10_000;
             }
             <app-road-view class="absolute inset-0" [points]="r.points" [distance]="smoothDistance()" [cadence]="legCadence()" [speed]="speed()" [place]="place()" [full]="profile.fullRoad" />
             @if (!running() && !finished()) {
-              <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">{{ elapsed() ? 'Paused' : waitingForGroup() ? (countdown() === null ? 'Waiting for the host' : countdown()) : trainerName() ? 'Pedal to start' : 'Press Start' }}</p>
+              <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">{{ elapsed() ? 'Paused' : waitingForGroup() ? (countdown() !== null ? countdown() : groupState()?.host ? 'Start when everyone is in' : 'Waiting for the host') : trainerName() ? 'Pedal to start' : 'Press Start' }}</p>
               @if (elapsed()) {
                 <p class="pointer-events-none absolute inset-x-0 top-1/3 mt-12 text-center text-ink-muted">Resuming starts step {{ part() + 1 }}. You can merge it back below.</p>
               }
