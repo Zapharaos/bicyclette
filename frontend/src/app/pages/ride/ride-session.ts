@@ -328,13 +328,13 @@ const SAVE_SAMPLES_MS = 10_000;
     /* The countdown, over the road and the rider: each number pops in and fades as the next comes. */
     .countdown {
       font-size: clamp(9rem, 42vh, 22rem); font-weight: 700; line-height: 1; letter-spacing: -0.02em;
-      color: color-mix(in oklch, var(--color-go) 80%, transparent);
+      color: var(--color-go);
       animation: count 1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
     }
     @keyframes count {
       0% { transform: scale(1.7); opacity: 0; }
       25% { transform: scale(1); opacity: 1; }
-      100% { transform: scale(0.92); opacity: 0.35; }
+      100% { transform: scale(0.94); opacity: 1; }
     }
     .veil { animation: veil 0.3s ease-out both; }
     @keyframes veil { from { opacity: 0; } }
