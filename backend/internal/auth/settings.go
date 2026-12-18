@@ -139,7 +139,7 @@ func (a *Auth) SetSwitches(w http.ResponseWriter, r *http.Request) {
 
 // Settings decides who may sign in and sign up, and how.
 type Settings struct {
-	// Registration lets people without an account create one (any provider).
+	// Registration lets people without an account create one (every provider but SSO, which has OIDCSignUp).
 	Registration bool
 	Strava       StravaSettings
 	OIDC         OIDCSettings
@@ -249,16 +249,16 @@ func (s Settings) signInEnabled(provider string) bool {
 }
 
 func (s Settings) signUpEnabled(provider string) bool {
-	if !s.Registration || !s.signInEnabled(provider) {
+	if !s.signInEnabled(provider) {
 		return false
 	}
 	switch provider {
 	case providerStrava:
-		return s.Strava.SignUp
+		return s.Registration && s.Strava.SignUp
 	case providerOIDC:
-		return s.OIDCSignUp
+		return s.OIDCSignUp // own switch: the provider already decides who may sign in
 	}
-	return true
+	return false
 }
 
 // PublicProvider is a sign-in button on the login page.

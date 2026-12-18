@@ -124,7 +124,8 @@ auth:
   # registration.enabled, oidc.sign_up, strava.sign_in and strava.sign_up can also be switched in the
   # admin panel. A switch set to false here stays off: the panel cannot turn it on.
   registration:
-    # Let people without an account create one when they first sign in.
+    # Let people without an account create one when they first sign in (single sign-on
+    # has its own switch: oidc.sign_up).
     # When false, only existing riders can sign in (and link providers).
     # Default value: true
     enabled: true
@@ -136,7 +137,7 @@ auth:
     # Default value: false
     enabled: false
     # Let someone your provider knows but Bicyclette does not create an account on first
-    # sign-in. Needs registration.enabled. Default value: true
+    # sign-in, even with registration.enabled off. Default value: true
     sign_up: true
     # Name on the login button ("Sign in with <provider_name>"). Default value: "" (single sign-on)
     provider_name: ""
