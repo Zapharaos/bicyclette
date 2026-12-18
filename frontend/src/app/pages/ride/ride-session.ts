@@ -38,7 +38,6 @@ const SAVE_SAMPLES_MS = 10_000;
         <header class="flex flex-wrap items-center gap-2 short:in-data-focus:hidden">
           <div class="mr-auto min-w-0">
             <h1 class="truncate font-display text-2xl font-semibold uppercase leading-tight">{{ r.name }}</h1>
-            <p class="text-sm text-ink-muted tabular-nums">{{ h.done }} of {{ h.total }} km · {{ h.left }} km to go · ↗ {{ h.climbed }} m</p>
           </div>
           @if (part() > 1) {
             <span class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-go/60 px-3.5 text-sm font-medium text-go" title="Each pause starts a new step. See the steps below the ride.">
@@ -46,10 +45,9 @@ const SAVE_SAMPLES_MS = 10_000;
             </span>
           }
           @if (!elapsed() && !finished()) {
-            <button type="button" class="btn-quiet relative gap-2" (click)="openOptions()" aria-haspopup="dialog">
+            <button type="button" class="relative grid size-11 place-items-center rounded-full border border-line text-ink-muted hover:bg-raised hover:text-ink" (click)="openOptions()" aria-haspopup="dialog" aria-label="Ghost and friends" title="Ghost and friends">
               <svg lucideUsers class="size-5" aria-hidden="true"></svg>
-              <span class="max-sm:sr-only">Ghost &amp; friends</span>
-              @if (ghost() || group()) { <span class="absolute top-1.5 right-1.5 size-2 rounded-full bg-go" aria-hidden="true"></span> }
+              @if (ghost() || group()) { <span class="absolute top-1 right-1 size-2.5 rounded-full bg-go" aria-hidden="true"></span> }
             </button>
           }
           @if (sensors.available) {
@@ -98,7 +96,11 @@ const SAVE_SAMPLES_MS = 10_000;
                 <span class="absolute top-2 left-2 hidden min-h-11 items-center rounded-full border border-line bg-surface/80 px-3.5 text-sm text-ink-muted short:in-data-focus:inline-flex">Controls</span>
               </button>
             }
-            <app-road-view class="absolute inset-0" [points]="r.points" [distance]="smoothDistance()" [cadence]="legCadence()" [speed]="speed()" [place]="place()" [full]="profile.fullRoad" [others]="rivals()" />
+            @if (showMap()) {
+              <div class="absolute inset-0 p-6"><app-route-outline [preview]="r.preview" [dots]="mapDots()" /></div>
+            } @else {
+              <app-road-view class="absolute inset-0" [points]="r.points" [distance]="smoothDistance()" [cadence]="legCadence()" [speed]="speed()" [place]="place()" [full]="profile.fullRoad" [others]="rivals()" />
+            }
             @if (!running() && !finished()) {
               @if (elapsed()) {
                 <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">Paused</p>
@@ -111,18 +113,13 @@ const SAVE_SAMPLES_MS = 10_000;
               }
             }
             @if (go(); as n) {
-              <div class="pointer-events-none absolute inset-0 z-30 grid place-items-center" aria-live="assertive">
+              <div class="veil pointer-events-none absolute inset-0 z-30 grid place-items-center overflow-hidden bg-ground/45 backdrop-blur-md" aria-live="assertive">
                 @for (k of [n]; track k) { <span class="countdown font-display">{{ k }}</span> }
               </div>
             }
-            <!-- The whole route in a corner, with everyone on it. -->
-            <div class="absolute top-3 left-3 z-20 flex flex-col-reverse items-start gap-2">
-              @if (showMap()) {
-                <div class="size-36 rounded-xl border border-line bg-ground/80 p-1 backdrop-blur-sm sm:size-44">
-                  <app-route-outline [preview]="r.preview" [dots]="mapDots()" />
-                </div>
-              }
-              <button type="button" class="grid size-11 place-items-center rounded-full border border-line bg-surface/85 text-ink-muted hover:text-ink" [attr.aria-pressed]="showMap()" [attr.aria-label]="showMap() ? 'Hide the route map' : 'Show the route map'" (click)="toggleMap()">
+            <!-- Close up on the road, or the whole route with everyone on it. -->
+            <div class="absolute top-3 left-3 z-20">
+              <button type="button" class="grid size-11 place-items-center rounded-full border border-line bg-surface/85 text-ink-muted hover:text-ink" [attr.aria-pressed]="showMap()" [attr.aria-label]="showMap() ? 'Show the road' : 'Show the whole route'" [attr.title]="showMap() ? 'Show the road' : 'Show the whole route'" (click)="toggleMap()">
                 <svg lucideMap class="size-5" aria-hidden="true"></svg>
               </button>
             </div>
@@ -330,7 +327,7 @@ const SAVE_SAMPLES_MS = 10_000;
     }
     /* The countdown, over the road and the rider: each number pops in and fades as the next comes. */
     .countdown {
-      font-size: clamp(6rem, 26vh, 13rem); font-weight: 700; line-height: 1; letter-spacing: -0.02em;
+      font-size: clamp(9rem, 42vh, 22rem); font-weight: 700; line-height: 1; letter-spacing: -0.02em;
       color: color-mix(in oklch, var(--color-go) 80%, transparent);
       text-shadow: 0 0 2.5rem color-mix(in oklch, var(--color-go) 45%, transparent), 0 0.25rem 1rem var(--color-ground);
       animation: count 1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -340,7 +337,9 @@ const SAVE_SAMPLES_MS = 10_000;
       25% { transform: scale(1); opacity: 1; filter: blur(0); }
       100% { transform: scale(0.92); opacity: 0.35; }
     }
-    @media (prefers-reduced-motion: reduce) { .countdown { animation: none; } }
+    .veil { animation: veil 0.3s ease-out both; }
+    @keyframes veil { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .countdown, .veil { animation: none; } }
     .options[open] { animation: rise 0.18s ease-out; }
     @keyframes rise { from { transform: translateY(0.75rem); opacity: 0; } }
     @media (prefers-reduced-motion: reduce) { .options[open] { animation: none; } }
