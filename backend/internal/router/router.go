@@ -27,7 +27,13 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store) *
 
 	// A good base middleware stack
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
+	// Resolve the client IP with an explicit trust model: X-Forwarded-For is only honoured for the
+	// configured number of trusted proxies, otherwise the TCP remote address is used (not spoofable).
+	if n := viper.GetInt("http_server.api.trusted_proxies"); n > 0 {
+		r.Use(middleware.ClientIPFromXFFTrustedProxies(n))
+	} else {
+		r.Use(middleware.ClientIPFromRemoteAddr)
+	}
 	r.Use(middleware.Recoverer)
 
 	r.Use(zapChiLogger(zap.L(), "router"))

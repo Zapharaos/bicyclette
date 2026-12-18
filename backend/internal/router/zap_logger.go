@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Zapharaos/bicyclette/backend/internal/utils/httputils"
 	"github.com/go-chi/chi/v5/middleware"
 	"go.uber.org/zap"
 )
@@ -38,7 +37,7 @@ func zapChiLogger(l interface{}, name string) func(next http.Handler) http.Handl
 						zap.String("path", r.URL.Path),
 						zap.Int("status", ww.Status()),
 						zap.String("reqId", middleware.GetReqID(r.Context())),
-						zap.String("clientIp", httputils.ClientIP(r)),
+						zap.String("clientIp", middleware.GetClientIP(r.Context())),
 						zap.String("proto", r.Proto),
 						zap.Duration("latency", time.Since(t1)),
 						zap.Int("size", ww.BytesWritten()))
@@ -57,14 +56,14 @@ func zapChiLogger(l interface{}, name string) func(next http.Handler) http.Handl
 				t1 := time.Now()
 				defer func() {
 					logger.Infof(sugaredLogFormat,
-						middleware.GetReqID(r.Context()), // RequestID (if set)
-						r.Method,                         // Method
-						r.URL.Path,                       // Path
-						r.Proto,                          // Protocol
-						httputils.ClientIP(r),            // ClientIP
-						statusLabel(ww.Status()),         // "200 OK"
-						ww.BytesWritten(),                // Bytes Written
-						time.Since(t1),                   // Elapsed
+						middleware.GetReqID(r.Context()),    // RequestID (if set)
+						r.Method,                            // Method
+						r.URL.Path,                          // Path
+						r.Proto,                             // Protocol
+						middleware.GetClientIP(r.Context()), // ClientIP
+						statusLabel(ww.Status()),            // "200 OK"
+						ww.BytesWritten(),                   // Bytes Written
+						time.Since(t1),                      // Elapsed
 					)
 				}()
 				next.ServeHTTP(ww, r)

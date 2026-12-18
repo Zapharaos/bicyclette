@@ -38,6 +38,8 @@ services:
       BICYCLETTE_AUTH_JWT_SIGNING_KEY: ${BICYCLETTE_AUTH_JWT_SIGNING_KEY:?}
       BICYCLETTE_AUTH_TOKEN_ENCRYPTION_KEY: ${BICYCLETTE_AUTH_TOKEN_ENCRYPTION_KEY:?}
       BICYCLETTE_POSTGRES_HOSTNAME: postgres
+      # Proxies in front of the API, the frontend included: reverse proxy + frontend = 2
+      BICYCLETTE_HTTP_SERVER_API_TRUSTED_PROXIES: ${BICYCLETTE_TRUSTED_PROXIES:-2}
       BICYCLETTE_POSTGRES_USERNAME: ${POSTGRES_USER}
       BICYCLETTE_POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       BICYCLETTE_POSTGRES_DBNAME: ${POSTGRES_DB}
@@ -60,9 +62,10 @@ services:
     image: ghcr.io/${GHCR_OWNER:-zapharaos}/bicyclette-frontend:${BICYCLETTE_UI_TAG:-${BICYCLETTE_TAG}}
     restart: unless-stopped
     environment:
-      BICYCLETTE_BACKEND: backend:3000
+      PORT: "4000"
+      API_PROXY_TARGET: http://backend:3000
     ports:
-      - "${BICYCLETTE_PORT:-8080}:80"
+      - "${BICYCLETTE_PORT:-8080}:4000"
     depends_on:
       backend:
         condition: service_healthy

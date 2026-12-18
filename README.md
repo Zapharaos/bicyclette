@@ -24,7 +24,7 @@ Ride real roads on your home trainer. Bicyclette connects to a smart trainer and
 | [backend/](backend) | Go, chi, PostgreSQL 17, goose migrations, Swagger |
 | [frontend/](frontend) | Angular 22, Tailwind CSS 4, Leaflet, Web Bluetooth |
 
-In production the frontend container (Caddy) serves the app and forwards `/api` to the backend, so the whole stack has one origin.
+In production the frontend container (a small Node server, `frontend/server.mjs`) serves the app and forwards `/api` to the backend, so the whole stack has one origin.
 
 ## Deploy
 
