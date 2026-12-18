@@ -5,7 +5,7 @@ Prebuilt images are published on GHCR (GitHub Container Registry). Nothing is bu
 | Image | Content |
 |---|---|
 | `ghcr.io/zapharaos/bicyclette-backend` | Backend (API); applies the database migrations of its version on start |
-| `ghcr.io/zapharaos/bicyclette-frontend` | Web app (Caddy), also forwards `/api` to the backend |
+| `ghcr.io/zapharaos/bicyclette-frontend` | Web app (small Node server), also forwards `/api` to the backend |
 
 Tags: `vX.Y.Z` for releases, `sha-<commit>` for every commit on `main`. There is no `latest`: always pin a version.
 
