@@ -8,6 +8,7 @@ import (
 	"github.com/Zapharaos/bicyclette/backend/internal/admin"
 	"github.com/Zapharaos/bicyclette/backend/internal/auth"
 	"github.com/Zapharaos/bicyclette/backend/internal/friends"
+	"github.com/Zapharaos/bicyclette/backend/internal/grouprides"
 	"github.com/Zapharaos/bicyclette/backend/internal/handlers"
 	"github.com/Zapharaos/bicyclette/backend/internal/routes"
 	"github.com/Zapharaos/bicyclette/backend/internal/users"
@@ -23,7 +24,7 @@ type Router struct {
 	Router *chi.Mux
 }
 
-func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, fr *friends.Store) *Router {
+func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, fr *friends.Store, gr *grouprides.Store) *Router {
 	r := chi.NewRouter()
 
 	// A good base middleware stack
@@ -83,6 +84,13 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 			r.Post("/friends", fr.RequestFriend)
 			r.Post("/friends/{id}/accept", fr.AcceptFriend)
 			r.Delete("/friends/{id}", fr.RemoveFriend)
+
+			r.Post("/group-rides", gr.CreateGroupRide)
+			r.Get("/group-rides/invites", gr.ListInvites)
+			r.Post("/group-rides/{id}/join", gr.JoinGroupRide)
+			r.Post("/group-rides/{id}/decline", gr.DeclineGroupRide)
+			r.Post("/group-rides/{id}/start", gr.StartGroupRide)
+			r.Post("/group-rides/{id}/position", gr.PostPosition)
 
 			r.Get("/routes", rts.ListRoutes)
 			r.Post("/routes", rts.ImportRoute)

@@ -97,7 +97,8 @@ func (s *Store) Pending(ctx context.Context, me uuid.UUID) (Pending, error) {
 	var v Pending
 	err := s.db.GetContext(ctx, &v, `SELECT
 		(SELECT count(*) FROM friendships WHERE friend_id = $1 AND NOT accepted) AS friend_requests,
-		0 AS group_rides`, me)
+		(SELECT count(*) FROM group_ride_riders gr JOIN group_rides g ON g.id = gr.group_ride_id
+			WHERE gr.user_id = $1 AND NOT gr.joined AND g.created_at > NOW() - INTERVAL '12 hours') AS group_rides`, me)
 	return v, err
 }
 

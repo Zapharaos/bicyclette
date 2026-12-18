@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
+import { Router } from '@angular/router';
 import { finalize, Observable } from 'rxjs';
 
-import { FriendsFriend, FriendsService } from '@core/api';
+import { FriendsFriend, FriendsService, GroupRidesService } from '@core/api';
 import { CurrentUser } from '@core/auth/current-user';
 import { ask } from '@core/ui/confirm';
 import { Avatar } from './avatar';
@@ -35,6 +36,22 @@ import { Pending } from './pending';
           <p class="mt-3 text-sm" role="status">{{ m }}</p>
         }
       </section>
+
+      @if (invites.value()?.length) {
+        <section class="mt-6 sm:mt-8">
+          <h2 class="section-title">Group rides</h2>
+          <ul class="mt-3 divide-y divide-line rounded-2xl border border-line bg-surface">
+            @for (g of invites.value(); track g.id) {
+              <li class="flex flex-wrap items-center gap-3 px-4 py-3">
+                <app-avatar [url]="g.hostAvatarUrl" [name]="g.hostName" />
+                <span class="min-w-0 flex-1"><span class="font-medium">{{ g.hostName }}</span> asks you to ride <span class="font-medium">{{ g.routeName }}</span> together</span>
+                <button type="button" class="btn-go" [disabled]="busy()" (click)="join(g.id)">Join</button>
+                <button type="button" class="btn-quiet" [disabled]="busy()" (click)="act(groupApi.declineGroupRide(g.id))">Decline</button>
+              </li>
+            }
+          </ul>
+        </section>
+      }
 
       @if (friends.error()) {
         <p class="mt-6 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">
@@ -83,6 +100,9 @@ export class Friends {
   readonly add = input<string>();
 
   protected readonly friends = rxResource({ stream: () => this.api.listFriends() });
+  protected readonly groupApi = inject(GroupRidesService);
+  private readonly router = inject(Router);
+  protected readonly invites = rxResource({ stream: () => this.groupApi.listInvites() });
   protected readonly code = computed(() => this.user.value()?.id ?? '…');
   protected readonly draft = linkedSignal(() => this.add() ?? '');
   protected readonly busy = signal(false);
@@ -114,12 +134,29 @@ export class Friends {
     if (await ask(`Unfriend ${f.displayName}? You stop seeing each other's rides and routes.`, 'Unfriend', 'Cancel', true)) this.act(this.api.removeFriend(f.id));
   }
 
+  /** Joining copies the host's route for you if needed, then opens the ride on it. */
+  protected join(id: string): void {
+    this.busy.set(true);
+    this.groupApi.joinGroupRide(id).subscribe({
+      next: (j) => {
+        this.pending.counts.reload();
+        void this.router.navigate(['/ride', j.routeId], { queryParams: { group: j.id } });
+      },
+      error: () => {
+        this.busy.set(false);
+        this.message.set('That group ride is over or no longer open to you.');
+        this.invites.reload();
+      },
+    });
+  }
+
   protected act(call: Observable<unknown>, done?: () => void): void {
     this.busy.set(true);
     call.pipe(finalize(() => this.busy.set(false))).subscribe({
       next: () => {
         done?.();
         this.friends.reload();
+        this.invites.reload();
         this.pending.counts.reload();
       },
       error: (e: HttpErrorResponse) =>

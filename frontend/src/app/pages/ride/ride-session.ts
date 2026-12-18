@@ -4,7 +4,8 @@ import { Router, RouterLink } from '@angular/router';
 import { LucideChevronDown, LucideChevronUp, LucideLayers, LucideMerge, LucidePause, LucidePlay } from '@lucide/angular';
 import { ask } from '@core/ui/confirm';
 
-import { RidesService, RoutesGhost, RoutesService } from '@core/api';
+import { GroupRidesService, GroupridesState, RidesService, RoutesGhost, RoutesService } from '@core/api';
+import { CurrentUser } from '@core/auth/current-user';
 import { ElevationChart } from '../routes/elevation-chart';
 import { BANDS, bandOf, gradeAt, indexAt, km, percent, Point, saveRouteSpeed, shortDuration } from '../routes/route-data';
 import { GEARS, HR_ZONES, loadProfile, loadRideInProgress, loadSamples, mergeSteps, saveRideInProgress, saveSamples, NEUTRAL_GEAR, POWER_ZONES, Sample, Step, step, stepSamples, stepsOf, trainerGrade, zoneOf } from './ride-physics';
@@ -47,7 +48,13 @@ const SAVE_SAMPLES_MS = 10_000;
           }
           <div class="flex basis-full gap-2 sm:basis-auto">
             <button type="button" class="btn-quiet flex-1 justify-center disabled:opacity-50 sm:flex-none" [disabled]="saving() || elapsed() < 1" (click)="end(r.id)">{{ saving() ? 'Saving…' : 'End & export' }}</button>
-            @if (!finished()) {
+            @if (waitingForGroup()) {
+              @if (groupState()?.host && countdown() === null) {
+                <button type="button" class="btn-go flex-1 justify-center sm:flex-none" (click)="startGroup()">Start the group ride</button>
+              } @else {
+                <span class="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-line px-5 text-ink-muted tabular-nums sm:flex-none" role="status">{{ countdown() === null ? 'Waiting for the host' : 'Starting in ' + countdown() + ' s' }}</span>
+              }
+            } @else if (!finished()) {
               <button type="button" class="btn-go flex-1 justify-center gap-2 sm:min-w-32 sm:flex-none" (click)="toggleRun()">
                 @if (running()) { <svg lucidePause class="size-5" aria-hidden="true"></svg> Pause } @else { <svg lucidePlay class="size-5" aria-hidden="true"></svg> {{ elapsed() ? 'Resume' : 'Start' }} }
               </button>
@@ -99,7 +106,7 @@ const SAVE_SAMPLES_MS = 10_000;
             }
             <app-road-view class="absolute inset-0" [points]="r.points" [distance]="smoothDistance()" [cadence]="legCadence()" [speed]="speed()" [place]="place()" [full]="profile.fullRoad" />
             @if (!running() && !finished()) {
-              <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">{{ elapsed() ? 'Paused' : trainerName() ? 'Pedal to start' : 'Press Start' }}</p>
+              <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">{{ elapsed() ? 'Paused' : waitingForGroup() ? (countdown() === null ? 'Waiting for the host' : countdown()) : trainerName() ? 'Pedal to start' : 'Press Start' }}</p>
               @if (elapsed()) {
                 <p class="pointer-events-none absolute inset-x-0 top-1/3 mt-12 text-center text-ink-muted">Resuming starts step {{ part() + 1 }}. You can merge it back below.</p>
               }
@@ -263,10 +270,30 @@ export class RideSession {
   /** Your rides and friends' on this road, to race as a ghost. */
   protected readonly ghosts = rxResource({ params: () => this.id(), stream: ({ params }) => this.rides.listGhosts(params) });
   protected readonly ghost = signal<RoutesGhost | null>(null);
-  /** Everyone else on the road, placed by the time you have ridden. */
+  /** ?group= in a group ride: friends ride the same road at the same time. */
+  readonly group = input<string>();
+  private readonly groupApi = inject(GroupRidesService);
+  private readonly me = inject(CurrentUser).user;
+  protected readonly groupState = signal<GroupridesState | null>(null);
+  /** Local time of the shared start, from the server's countdown (so clocks need not agree). */
+  private readonly groupStartAt = signal<number | null>(null);
+  private readonly now = signal(Date.now());
+  protected readonly countdown = computed(() => {
+    const at = this.groupStartAt();
+    return at === null ? null : Math.max(0, Math.ceil((at - this.now()) / 1000));
+  });
+  /** Before the shared start, nobody's ride starts: not by Start, not by pedalling. */
+  protected readonly waitingForGroup = computed(() => !!this.group() && !this.groupOver() && !this.elapsed() && !this.finished() && this.countdown() !== 0);
+  private readonly groupOver = signal(false);
+
+  /** Everyone else on the road: the ghost by the time you have ridden, friends where they are now. */
   protected readonly rivals = computed<Rival[]>(() => {
     const g = this.ghost();
-    return g ? [{ id: g.id, name: `${g.riderName}'s ghost`, distance: ghostDistance(g.track, this.elapsed()), ghost: true }] : [];
+    const me = this.me.value()?.id;
+    const live = (this.groupState()?.riders ?? [])
+      .filter((x) => x.id !== me)
+      .map((x) => ({ id: x.id, name: x.live ? x.displayName : `${x.displayName} (dropped out)`, distance: x.distanceM, ghost: false }));
+    return g ? [{ id: g.id, name: `${g.riderName}'s ghost`, distance: ghostDistance(g.track, this.elapsed()), ghost: true }, ...live] : live;
   });
   /** At the finish, against a ghost that finished too. */
   protected readonly ghostResult = computed(() => {
@@ -378,7 +405,7 @@ export class RideSession {
       const p = this.sensors.power();
       this.power.set(p);
       // First pedal stroke starts a new ride; a paused one waits for Resume.
-      if (p && !this.startedAt && !untracked(this.running)) this.running.set(true);
+      if (p && !this.startedAt && !untracked(this.running) && !untracked(this.waitingForGroup)) this.running.set(true);
     });
     effect(() => {
       const lost = this.sensors.lost();
@@ -387,6 +414,8 @@ export class RideSession {
     effect(() => root.toggleAttribute('data-focus', this.focus()));
     inject(DestroyRef).onDestroy(() => root.removeAttribute('data-focus'));
     const timer = setInterval(() => this.tick(), TICK_MS);
+    const groupTimer = setInterval(() => this.shareGroupPosition(), 1000);
+    inject(DestroyRef).onDestroy(() => clearInterval(groupTimer));
     let frame = 0;
     const draw = () => {
       const total = this.route.value()?.distanceM ?? 0;
@@ -529,6 +558,37 @@ export class RideSession {
   private readonly exports = new Map<number, { key: string; value: StepExport }>();
 
   protected readonly duration = shortDuration;
+
+  private groupBusy = false;
+
+  /** Once a second: tell the group where you are, hear where they are, and start together. */
+  private shareGroupPosition(): void {
+    this.now.set(Date.now());
+    if (this.group() && this.countdown() === 0 && !this.startedAt && !this.running() && !this.finished()) this.running.set(true);
+    const id = this.group();
+    if (!id || this.groupBusy || this.groupOver()) return;
+    this.groupBusy = true;
+    this.groupApi.postPosition(id, { distanceM: this.distance() }).subscribe({
+      next: (st) => {
+        this.groupBusy = false;
+        this.groupState.set(st);
+        this.groupStartAt.set(st.startsInS === undefined ? null : Date.now() + st.startsInS * 1000);
+      },
+      error: (e: { status?: number }) => {
+        this.groupBusy = false;
+        if (e.status !== 404) return; // a dropped request: the next second tries again
+        this.groupOver.set(true);
+        this.groupState.set(null);
+        this.groupStartAt.set(null);
+        this.problem.set('This group ride is over. You can still ride on your own.');
+      },
+    });
+  }
+
+  protected startGroup(): void {
+    const id = this.group();
+    if (id) this.groupApi.startGroupRide(id).subscribe({ next: () => this.shareGroupPosition(), error: () => this.problem.set('The group ride could not be started. Try again.') });
+  }
 
   protected gapTo(distance: number): string {
     return gap(distance, this.distance());
