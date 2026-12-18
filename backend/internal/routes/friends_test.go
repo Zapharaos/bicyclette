@@ -44,7 +44,8 @@ func TestFriendRoutes(t *testing.T) {
 	if err != nil || c2.ID != c1.ID {
 		t.Fatalf("second copy made another route: %v vs %v, %v", c2.ID, c1.ID, err)
 	}
-	in := RideInput{RouteID: route.ID, StartedAt: time.Now(), DurationS: 60, DistanceM: 500, Completed: true}
+	in := RideInput{RouteID: route.ID, StartedAt: time.Now(), DurationS: 60, DistanceM: 500, Completed: true,
+		Samples: Samples{{100, 45, 5, 0, 0, 200, 90, 0, 1}, {101, 45, 5, 0, 8, 200, 90, 0, 1}, {160, 45, 5, 0, 8, 200, 90, 0, 2}, {161, 45, 5, 0, 15, 200, 90, 0, 2}}}
 	if _, err := s.createRide(ctx, ann, in); err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +54,22 @@ func TestFriendRoutes(t *testing.T) {
 	}
 	if v, _ := s.FriendRides(ctx, ann); len(v) != 0 {
 		t.Fatalf("own rides in the friends feed: %+v", v)
+	}
+	// Bob races Ann's ride from his copy: same road. The minute-long pause counts 2 s.
+	ghosts, err := s.Ghosts(ctx, bob, c1.ID)
+	if err != nil || len(ghosts) != 1 {
+		t.Fatalf("ghosts = %+v, %v", ghosts, err)
+	}
+	g, err := s.Ghost(ctx, bob, ghosts[0].ID)
+	if err != nil || len(g.Track) != 4 || g.Track[3] != [2]float64{4, 15} {
+		t.Fatalf("ghost = %+v, %v", g.Track, err)
+	}
+	stranger := dbtest.User(t, db, "Eve")
+	if _, err := s.Ghost(ctx, stranger, g.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("a stranger loads the ghost: %v", err)
+	}
+	if v, _ := s.Ghosts(ctx, stranger, route.ID); len(v) != 0 {
+		t.Fatalf("a stranger lists ghosts: %+v", v)
 	}
 	var src string
 	db.Get(&src, `SELECT source_route_id FROM routes WHERE id = $1`, c1.ID)

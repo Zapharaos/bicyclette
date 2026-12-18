@@ -40,6 +40,7 @@ model/handlers-me.ts
 model/models.ts
 model/routes-bests.ts
 model/routes-friend-ride.ts
+model/routes-ghost.ts
 model/routes-period-totals.ts
 model/routes-point.ts
 model/routes-ride-input.ts

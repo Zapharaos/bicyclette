@@ -4,7 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { LucideChevronDown, LucideChevronUp, LucideLayers, LucideMerge, LucidePause, LucidePlay } from '@lucide/angular';
 import { ask } from '@core/ui/confirm';
 
-import { RidesService, RoutesService } from '@core/api';
+import { RidesService, RoutesGhost, RoutesService } from '@core/api';
 import { ElevationChart } from '../routes/elevation-chart';
 import { BANDS, bandOf, gradeAt, indexAt, km, percent, Point, saveRouteSpeed, shortDuration } from '../routes/route-data';
 import { GEARS, HR_ZONES, loadProfile, loadRideInProgress, loadSamples, mergeSteps, saveRideInProgress, saveSamples, NEUTRAL_GEAR, POWER_ZONES, Sample, Step, step, stepSamples, stepsOf, trainerGrade, zoneOf } from './ride-physics';
@@ -13,6 +13,7 @@ import { RideExport, StepExport } from '../rides/ride-export';
 import { DatePipe } from '@angular/common';
 import { Sensors } from './trainer';
 import { SensorStatus } from './devices';
+import { Rival, gap, ghostDistance } from './rivals';
 
 /** Live numbers refresh this often; physics uses the real time between ticks. */
 const TICK_MS = 250;
@@ -54,9 +55,34 @@ const SAVE_SAMPLES_MS = 10_000;
           </div>
         </header>
 
-        <div class="h-1.5 shrink-0 overflow-hidden rounded-full bg-raised short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="h.progress" aria-valuemin="0" aria-valuemax="100">
+        <div class="relative h-1.5 shrink-0 rounded-full bg-raised short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="h.progress" aria-valuemin="0" aria-valuemax="100">
           <div class="h-full rounded-full bg-go transition-[width] duration-300" [style.width.%]="h.progress"></div>
+          @for (x of rivals(); track x.id) {
+            <span class="absolute top-1/2 size-3 -translate-1/2 rounded-full border-2 border-ground transition-[left] duration-300" [class.bg-ink-muted]="x.ghost" [class.bg-ink]="!x.ghost" [style.left.%]="(x.distance / (r.distanceM || 1)) * 100" [title]="x.name"></span>
+          }
         </div>
+
+        @if (!elapsed() && ghosts.value()?.length) {
+          <label class="flex flex-wrap items-center gap-3 text-sm text-ink-muted short:in-data-focus:hidden">
+            Race a ghost
+            <select class="min-h-11 rounded-xl border border-line bg-raised px-3 text-ink" (change)="pickGhost($any($event.target).value)">
+              <option value="">Nobody</option>
+              @for (g of ghosts.value(); track g.id) {
+                <option [value]="g.id">{{ g.riderName }} · {{ g.startedAt | date: 'd MMM y' }} · {{ duration(g.durationS) }}{{ g.completed ? '' : ' (unfinished)' }}</option>
+              }
+            </select>
+          </label>
+        }
+        @if (rivals().length) {
+          <ul class="flex flex-wrap gap-x-5 gap-y-1 text-sm tabular-nums" aria-label="Rivals" aria-live="off">
+            @for (x of rivals(); track x.id) {
+              <li><span class="font-semibold">{{ x.name }}</span> <span class="text-ink-muted">{{ gapTo(x.distance) }}</span></li>
+            }
+          </ul>
+        }
+        @if (ghostResult(); as res) {
+          <p class="rounded-xl border border-go/60 bg-go/10 px-4 py-2 font-medium" role="status">{{ res }}</p>
+        }
 
         @if (problem()) {
           <p class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-2" role="alert">{{ problem() }}</p>
@@ -234,6 +260,22 @@ export class RideSession {
   readonly id = input.required<string>();
 
   protected readonly route = rxResource({ params: () => this.id(), stream: ({ params }) => this.routes.getRoute(params) });
+  /** Your rides and friends' on this road, to race as a ghost. */
+  protected readonly ghosts = rxResource({ params: () => this.id(), stream: ({ params }) => this.rides.listGhosts(params) });
+  protected readonly ghost = signal<RoutesGhost | null>(null);
+  /** Everyone else on the road, placed by the time you have ridden. */
+  protected readonly rivals = computed<Rival[]>(() => {
+    const g = this.ghost();
+    return g ? [{ id: g.id, name: `${g.riderName}'s ghost`, distance: ghostDistance(g.track, this.elapsed()), ghost: true }] : [];
+  });
+  /** At the finish, against a ghost that finished too. */
+  protected readonly ghostResult = computed(() => {
+    const g = this.ghost();
+    if (!g?.completed || !this.finished() || !g.track.length) return null;
+    const diff = Math.round(this.elapsed() - g.track[g.track.length - 1][0]);
+    if (diff === 0) return `Dead heat with ${g.riderName}'s ghost!`;
+    return diff < 0 ? `You beat ${g.riderName}'s ghost by ${shortDuration(-diff)}!` : `${g.riderName}'s ghost was ${shortDuration(diff)} faster.`;
+  });
   protected readonly sensors = inject(Sensors);
   protected readonly gears = GEARS;
   protected readonly profile = loadProfile();
@@ -487,6 +529,19 @@ export class RideSession {
   private readonly exports = new Map<number, { key: string; value: StepExport }>();
 
   protected readonly duration = shortDuration;
+
+  protected gapTo(distance: number): string {
+    return gap(distance, this.distance());
+  }
+
+  protected pickGhost(id: string): void {
+    this.ghost.set(null);
+    if (!id) return;
+    this.rides.getGhost(id).subscribe({
+      next: (g) => this.ghost.set(g),
+      error: () => this.problem.set('That ride could not be loaded to race.'),
+    });
+  }
 
   protected persist(): void {
     const r = this.route.value();

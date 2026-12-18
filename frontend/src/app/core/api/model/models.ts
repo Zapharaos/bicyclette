@@ -23,6 +23,7 @@ export * from './friends-request-input';
 export * from './handlers-me';
 export * from './routes-bests';
 export * from './routes-friend-ride';
+export * from './routes-ghost';
 export * from './routes-period-totals';
 export * from './routes-point';
 export * from './routes-ride';

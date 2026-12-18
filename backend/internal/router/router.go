@@ -89,6 +89,7 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 			r.Get("/routes/{id}", rts.GetRoute)
 			r.Delete("/routes/{id}", rts.DeleteRoute)
 			r.Post("/routes/{id}/copy", rts.CopyRoute)
+			r.Get("/routes/{id}/ghosts", rts.ListGhosts)
 			r.Get("/rides", rts.ListRides)
 			r.Get("/rides/stats", rts.GetRideStats)
 			r.Get("/rides/friends", rts.ListFriendRides)
@@ -97,6 +98,7 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 			r.Post("/rides/steps/strava", routes.UploadStepToStrava(a))
 			r.Get("/rides/{id}/tcx", rts.ExportRide)
 			r.Get("/rides/{id}/steps", rts.ListSteps)
+			r.Get("/rides/{id}/ghost", rts.GetGhost)
 			r.Post("/rides/{id}/steps/{n}/merge", rts.MergeSteps)
 			r.Post("/rides/{id}/strava", rts.UploadToStrava(a))
 
