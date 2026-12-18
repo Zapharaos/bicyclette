@@ -327,7 +327,7 @@ const SAVE_SAMPLES_MS = 10_000;
     }
     /* The countdown, over the road and the rider: each number pops in and fades as the next comes. */
     .countdown {
-      font-size: clamp(9rem, 42vh, 22rem); font-weight: 700; line-height: 1; letter-spacing: -0.02em;
+      font-size: clamp(7rem, 30vh, 15rem); font-weight: 700; line-height: 1; letter-spacing: -0.02em;
       color: var(--color-go);
       animation: count 1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
     }
