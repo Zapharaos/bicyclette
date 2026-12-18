@@ -72,7 +72,9 @@ func TestFriendRoutes(t *testing.T) {
 		t.Fatalf("a stranger lists ghosts: %+v", v)
 	}
 	var src string
-	db.Get(&src, `SELECT source_route_id FROM routes WHERE id = $1`, c1.ID)
+	if err := db.Get(&src, `SELECT source_route_id FROM routes WHERE id = $1`, c1.ID); err != nil {
+		t.Fatal(err)
+	}
 	if src != route.ID.String() {
 		t.Fatalf("source = %s", src)
 	}

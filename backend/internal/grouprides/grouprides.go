@@ -107,7 +107,7 @@ func (s *Store) Create(ctx context.Context, host uuid.UUID, in CreateInput) (uui
 	if err != nil {
 		return uuid.Nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var id uuid.UUID
 	if err := tx.GetContext(ctx, &id, `INSERT INTO group_rides (host_id, route_id) SELECT $1, id FROM routes WHERE id = $2 AND user_id = $1 RETURNING id`, host, in.RouteID); err != nil {
 		return uuid.Nil, err
