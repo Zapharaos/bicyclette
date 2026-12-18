@@ -7,7 +7,7 @@
 
 Ride real roads on your home trainer, alone or with friends. Bicyclette connects to a smart trainer and a heart-rate source over Bluetooth, plays a route you imported as GPX with the trainer following its slope, lets you race a friend's ghost or ride together live, and sends the ride to Strava when you are done.
 
-![A route in Bicyclette: the road on a map, with its distance, climbing and estimated time](frontend/public/landing/route.png)
+![A route in Bicyclette: Mont Ventoux from Bédoin on a map, with its distance, climbing and estimated time](frontend/public/landing/route.png)
 
 ## Features
 

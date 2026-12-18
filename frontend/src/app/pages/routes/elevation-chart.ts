@@ -36,7 +36,7 @@ const PAD = { top: 12, right: 8, bottom: 28, left: 64 };
         <path [attr.d]="line()" fill="none" class="stroke-ink" stroke-width="2" stroke-linejoin="round" />
         @for (r of dots(); track r.id) {
           <circle [attr.cx]="r.x" [attr.cy]="r.y" r="7" [attr.fill]="r.color" [attr.fill-opacity]="r.ghost ? 0.6 : 1" class="stroke-ground" stroke-width="2" />
-          <text [attr.x]="r.x" [attr.y]="r.y - 13" text-anchor="middle" class="fill-ink text-[14px] font-semibold" paint-order="stroke" stroke="var(--color-ground)" stroke-width="4">{{ r.name }}</text>
+          <text [attr.x]="r.x" [attr.y]="r.y - 13 - r.level * 18" text-anchor="middle" class="fill-ink text-[14px] font-semibold" paint-order="stroke" stroke="var(--color-ground)" stroke-width="4">{{ r.name }}</text>
         }
         @if (hover(); as c) {
           <line [attr.x1]="c.x" [attr.x2]="c.x" [attr.y1]="pad.top" [attr.y2]="h - pad.bottom" class="stroke-ink" stroke-width="1" />
@@ -75,7 +75,15 @@ export class ElevationChart {
   protected readonly dots = computed(() => {
     const pts = this.points();
     const { x, y } = this.scale();
-    return this.riders().map((r) => ({ ...r, x: x(r.distance), y: y(pts[indexAt(pts, r.distance)].ele) }));
+    const dots = this.riders()
+      .map((r) => ({ ...r, x: x(r.distance), y: y(pts[indexAt(pts, r.distance)].ele), level: 0 }))
+      .sort((a, b) => a.x - b.x);
+    // Names of riders close together stack upwards instead of printing over each other.
+    dots.forEach((d, i) => {
+      const taken = dots.slice(0, i).filter((o) => Math.abs(o.x - d.x) < ((o.name.length + d.name.length) * 8) / 2 + 8).map((o) => o.level);
+      while (taken.includes(d.level)) d.level++;
+    });
+    return dots;
   });
 
   /** Metres climbed from the start to each point, counted like the route's total (1 m threshold). */
