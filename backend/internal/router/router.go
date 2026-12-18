@@ -62,7 +62,10 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 
 		// Sign-in. Rate-limited per IP: each call starts or finishes an OAuth round trip.
 		r.Route("/auth", func(r chi.Router) {
-			r.Use(httprate.LimitByIP(30, time.Minute))
+			// Keyed on the client IP resolved above (behind the trusted proxies, or the TCP peer); IPv6 by /64.
+			r.Use(httprate.LimitBy(30, time.Minute, func(r *http.Request) (string, error) {
+				return httprate.CanonicalizeIP(middleware.GetClientIP(r.Context())), nil
+			}))
 			r.Get("/config", a.Config)
 			r.Get("/{provider}/login", a.Login)
 			r.Get("/{provider}/callback", a.Callback)
