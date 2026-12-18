@@ -1,18 +1,19 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, ElementRef, computed, effect, inject, input, isDevMode, LOCALE_ID, signal, untracked, viewChild } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
-import { LucideChevronDown, LucideChevronUp, LucideLayers, LucideMerge, LucidePause, LucidePlay } from '@lucide/angular';
+import { LucideChevronDown, LucideChevronUp, LucideLayers, LucideMap, LucideMerge, LucidePause, LucidePlay, LucideUsers, LucideX } from '@lucide/angular';
 import { ask } from '@core/ui/confirm';
 
 import { FriendsService, GroupRidesService, GroupridesState, RidesService, RoutesGhost, RoutesService } from '@core/api';
 import { map } from 'rxjs';
 import { CurrentUser } from '@core/auth/current-user';
 import { ElevationChart } from '../routes/elevation-chart';
+import { RouteOutline } from '../routes/route-outline';
 import { BANDS, bandOf, gradeAt, indexAt, km, percent, Point, saveRouteSpeed, shortDuration } from '../routes/route-data';
-import { GEARS, HR_ZONES, loadProfile, loadRideInProgress, loadSamples, mergeSteps, saveRideInProgress, saveSamples, NEUTRAL_GEAR, POWER_ZONES, Sample, Step, step, stepSamples, stepsOf, trainerGrade, zoneOf } from './ride-physics';
+import { GEARS, HR_ZONES, loadGhostChoice, loadProfile, loadRideInProgress, saveGhostChoice, loadSamples, mergeSteps, saveRideInProgress, saveSamples, NEUTRAL_GEAR, POWER_ZONES, Sample, Step, step, stepSamples, stepsOf, trainerGrade, zoneOf } from './ride-physics';
 import { RoadView, positionAt } from './road-view';
 import { RideExport, StepExport } from '../rides/ride-export';
-import { DatePipe } from '@angular/common';
+import { DatePipe, formatDate } from '@angular/common';
 import { Sensors } from './trainer';
 import { SensorStatus } from './devices';
 import { GHOST_COLOR, RIVAL_COLORS, Rival, ghostDistance } from './rivals';
@@ -25,7 +26,7 @@ const SAVE_SAMPLES_MS = 10_000;
 @Component({
   selector: 'app-ride-session',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink, RoadView, ElevationChart, SensorStatus, LucidePlay, LucidePause, LucideLayers, LucideMerge, RideExport, LucideChevronUp, LucideChevronDown],
+  imports: [DatePipe, RouterLink, RoadView, ElevationChart, SensorStatus, LucidePlay, LucidePause, LucideLayers, LucideMerge, RideExport, LucideChevronUp, LucideChevronDown, LucideUsers, LucideX, LucideMap, RouteOutline],
   host: { '(window:keydown)': 'onKey($event)' },
   template: `
     @if (route.error()) {
@@ -44,11 +45,21 @@ const SAVE_SAMPLES_MS = 10_000;
               <svg lucideLayers class="size-4" aria-hidden="true"></svg>Step {{ part() }}
             </span>
           }
+          @if (!elapsed() && !finished()) {
+            <button type="button" class="btn-quiet relative gap-2" (click)="openOptions()" aria-haspopup="dialog">
+              <svg lucideUsers class="size-5" aria-hidden="true"></svg>
+              <span class="max-sm:sr-only">Ghost &amp; friends</span>
+              @if (ghost() || group()) { <span class="absolute top-1.5 right-1.5 size-2 rounded-full bg-go" aria-hidden="true"></span> }
+            </button>
+          }
           @if (sensors.available) {
             <app-sensor-status />
           }
           <div class="flex basis-full gap-2 sm:basis-auto">
-            <button type="button" class="btn-quiet flex-1 justify-center disabled:opacity-50 sm:flex-none" [disabled]="saving() || elapsed() < 1" (click)="end(r.id)">{{ saving() ? 'Saving…' : 'End & export' }}</button>
+            <!-- Ending is for a paused or finished ride: no End button to hit by mistake while riding. -->
+            @if (saving() || finished() || (elapsed() >= 1 && !running())) {
+              <button type="button" class="btn-quiet flex-1 justify-center disabled:opacity-50 sm:flex-none" [disabled]="saving()" (click)="end(r.id)">{{ saving() ? 'Saving…' : 'End' }}</button>
+            }
             @if (waitingForGroup()) {
               @if (groupState()?.host && countdown() === null) {
                 <button type="button" class="btn-go flex-1 justify-center sm:flex-none" (click)="startGroup()">Start the group ride</button>
@@ -92,50 +103,29 @@ const SAVE_SAMPLES_MS = 10_000;
               @if (elapsed()) {
                 <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">Paused</p>
                 <p class="pointer-events-none absolute inset-x-0 top-1/3 mt-12 text-center text-ink-muted">Resuming starts step {{ part() + 1 }}. You can merge it back below.</p>
-              } @else if (countdown()) {
-                <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-7xl font-semibold tabular-nums text-go" aria-live="polite">{{ countdown() }}</p>
-              } @else {
-                <!-- Before the start: who you ride with. It goes away once you move. -->
-                <section class="absolute inset-x-3 top-3 z-20 mx-auto max-w-md rounded-2xl border border-line bg-surface/90 p-4 backdrop-blur-sm" aria-labelledby="pre-ride-title">
-                  <h2 id="pre-ride-title" class="font-display text-2xl font-semibold uppercase">{{ waitingForGroup() ? (groupState()?.host ? 'Start when everyone is in' : 'Waiting for the host') : trainerName() ? 'Pedal to start' : 'Press Start' }}</h2>
-                  @if (ghosts.value()?.length) {
-                    <label class="mt-3 flex flex-col gap-1 text-sm text-ink-muted">
-                      Race a ghost
-                      <select class="min-h-11 rounded-xl border border-line bg-raised px-3 text-ink" (change)="pickGhost($any($event.target).value)">
-                        <option value="">Nobody</option>
-                        @for (g of ghosts.value(); track g.id) {
-                          <option [value]="g.id" [selected]="ghost()?.id === g.id">{{ g.riderName }} · {{ g.startedAt | date: 'd MMM y' }} · {{ duration(g.durationS) }}{{ g.completed ? '' : ' (unfinished)' }}</option>
-                        }
-                      </select>
-                    </label>
-                  }
-                  @if (group()) {
-                    <p class="mt-3 text-sm text-ink-muted">Riding together</p>
-                    <ul class="mt-1 flex flex-wrap gap-2 text-sm">
-                      @for (x of groupState()?.riders ?? []; track x.id) {
-                        <li class="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1">
-                          <span class="size-2 rounded-full" [class.bg-go]="x.live" [class.bg-ink-muted]="!x.live"></span>{{ x.displayName }}
-                        </li>
-                      }
-                    </ul>
-                  } @else if (friends.value()?.length) {
-                    <p class="mt-3 text-sm text-ink-muted">Ride with friends</p>
-                    <ul class="mt-1 flex flex-wrap gap-2">
-                      @for (f of friends.value(); track f.id) {
-                        <li>
-                          <label class="inline-flex min-h-11 items-center gap-2 rounded-full border border-line px-4 text-sm has-checked:border-go has-checked:text-go">
-                            <input type="checkbox" class="accent-(--color-go)" [checked]="invited().has(f.id)" (change)="toggleInvite(f.id)" />{{ f.displayName }}
-                          </label>
-                        </li>
-                      }
-                    </ul>
-                    @if (invited().size) {
-                      <button type="button" class="btn-quiet mt-2 disabled:opacity-60" [disabled]="inviting()" (click)="invite(r.id)">Invite {{ invited().size === 1 ? 'them' : 'all ' + invited().size }}</button>
-                    }
-                  }
-                </section>
+              } @else if (!countdown()) {
+                <div class="pointer-events-none absolute inset-x-0 top-1/4 text-center">
+                  <p class="font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">{{ waitingForGroup() ? (groupState()?.host ? 'Start when everyone is in' : 'Waiting for the host') : trainerName() ? 'Pedal to start' : 'Press Start' }}</p>
+                  @if (setup(); as line) { <p class="mt-1 text-ink-muted">{{ line }}</p> }
+                </div>
               }
             }
+            @if (go(); as n) {
+              <div class="pointer-events-none absolute inset-0 z-30 grid place-items-center" aria-live="assertive">
+                @for (k of [n]; track k) { <span class="countdown font-display">{{ k }}</span> }
+              </div>
+            }
+            <!-- The whole route in a corner, with everyone on it. -->
+            <div class="absolute top-3 left-3 z-20 flex flex-col-reverse items-start gap-2">
+              @if (showMap()) {
+                <div class="size-36 rounded-xl border border-line bg-ground/80 p-1 backdrop-blur-sm sm:size-44">
+                  <app-route-outline [preview]="r.preview" [dots]="mapDots()" />
+                </div>
+              }
+              <button type="button" class="grid size-11 place-items-center rounded-full border border-line bg-surface/85 text-ink-muted hover:text-ink" [attr.aria-pressed]="showMap()" [attr.aria-label]="showMap() ? 'Hide the route map' : 'Show the route map'" (click)="toggleMap()">
+                <svg lucideMap class="size-5" aria-hidden="true"></svg>
+              </button>
+            </div>
             @if (finished()) {
               <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-go">Finish! Press End to save</p>
             }
@@ -215,7 +205,8 @@ const SAVE_SAMPLES_MS = 10_000;
           </section>
         </div>
 
-        @if (!trainerName()) {
+        <!-- Without a trainer, a set power stands in: for trying the app while developing it. -->
+        @if (!trainerName() && dev) {
           <label class="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-line px-4 py-2 text-sm text-ink-muted">
             No trainer: ride at a set power
             <input type="range" min="0" max="600" step="5" class="flex-1 accent-(--color-go)" [value]="power()" (input)="power.set($any($event.target).valueAsNumber)" />
@@ -251,6 +242,73 @@ const SAVE_SAMPLES_MS = 10_000;
           </section>
         }
 
+        <dialog #options class="options m-auto w-[min(30rem,calc(100vw-2rem))] rounded-2xl border border-line bg-surface p-0 text-ink backdrop:bg-ground/80 backdrop:backdrop-blur-sm" aria-labelledby="options-title">
+          <header class="flex items-center gap-3 border-b border-line px-5 py-4">
+            <h2 id="options-title" class="flex-1 font-display text-2xl font-semibold uppercase">Ghost &amp; friends</h2>
+            <button type="button" class="grid size-11 place-items-center rounded-full text-ink-muted hover:bg-raised hover:text-ink" aria-label="Close" (click)="options.close()">
+              <svg lucideX class="size-5" aria-hidden="true"></svg>
+            </button>
+          </header>
+
+          <section class="px-5 py-4" aria-labelledby="ghost-title">
+            <h3 id="ghost-title" class="text-sm font-medium text-ink-muted">Race a ghost</h3>
+            @if (ghosts.value()?.length) {
+              <ul class="mt-2 max-h-48 overflow-y-auto rounded-xl border border-line">
+                @for (g of ghostChoices(); track g.id) {
+                  <li class="border-b border-line last:border-0">
+                    <label class="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 hover:bg-raised has-checked:bg-go/10">
+                      <input type="radio" name="ghost" class="accent-(--color-go)" [checked]="(ghost()?.id ?? '') === g.id" (change)="pickGhost(g.id)" />
+                      <span class="min-w-0 flex-1 truncate">{{ g.label }}</span>
+                      <span class="text-sm text-ink-muted tabular-nums">{{ g.detail }}</span>
+                    </label>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="mt-1 text-sm text-ink-muted">Nobody has ridden this road yet: your next ride here becomes one.</p>
+            }
+          </section>
+
+          <section class="border-t border-line px-5 py-4" aria-labelledby="friends-title">
+            <h3 id="friends-title" class="text-sm font-medium text-ink-muted">{{ group() ? 'Riding together' : 'Ride with friends' }}</h3>
+            @if (group()) {
+              <ul class="mt-2 flex flex-wrap gap-2 text-sm">
+                @for (x of groupState()?.riders ?? []; track x.id) {
+                  <li class="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1">
+                    <span class="size-2 rounded-full" [class.bg-go]="x.live" [class.bg-ink-muted]="!x.live"></span>{{ x.displayName }}
+                  </li>
+                }
+              </ul>
+              <p class="mt-2 text-sm text-ink-muted">Friends you invited join from their Friends page.</p>
+            } @else if (friends.value()?.length) {
+              <input type="search" placeholder="Find a friend" class="mt-2 min-h-11 w-full rounded-xl border border-line bg-raised px-3 focus:border-go focus:outline-none" [value]="friendQuery()" (input)="friendQuery.set($any($event.target).value)" aria-label="Find a friend" />
+              <ul class="mt-2 max-h-56 overflow-y-auto rounded-xl border border-line">
+                @for (f of shownFriends(); track f.id) {
+                  <li class="border-b border-line last:border-0">
+                    <label class="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 hover:bg-raised has-checked:bg-go/10">
+                      <input type="checkbox" class="accent-(--color-go)" [checked]="invited().has(f.id)" (change)="toggleInvite(f.id)" />
+                      <span class="grid size-7 place-items-center rounded-full bg-raised text-sm font-semibold text-go" aria-hidden="true">{{ f.displayName.charAt(0) }}</span>
+                      <span class="min-w-0 flex-1 truncate">{{ f.displayName }}</span>
+                    </label>
+                  </li>
+                } @empty {
+                  <li class="px-3 py-2 text-sm text-ink-muted">No friend by that name.</li>
+                }
+              </ul>
+            } @else {
+              <p class="mt-1 text-sm text-ink-muted">Add friends on the Friends page to ride together.</p>
+            }
+          </section>
+
+          <footer class="flex justify-end gap-2 border-t border-line px-5 py-4">
+            @if (!group() && invited().size) {
+              <button type="button" class="btn-go disabled:opacity-60" [disabled]="inviting()" (click)="invite(r.id)">Invite {{ invited().size }} and open the lobby</button>
+            } @else {
+              <button type="button" class="btn-go" (click)="options.close()">Done</button>
+            }
+          </footer>
+        </dialog>
+
         <div class="rounded-2xl border border-line bg-surface p-2">
           <app-elevation-chart [points]="r.points" [speed]="avgSpeed()" [cursor]="index()" [riders]="rivals()" />
         </div>
@@ -270,6 +328,22 @@ const SAVE_SAMPLES_MS = 10_000;
       .live .pt-3 { padding-top: 0.5rem; }
       .live .p-3 { padding: 0.5rem; }
     }
+    /* The countdown, over the road and the rider: each number pops in and fades as the next comes. */
+    .countdown {
+      font-size: clamp(6rem, 26vh, 13rem); font-weight: 700; line-height: 1; letter-spacing: -0.02em;
+      color: color-mix(in oklch, var(--color-go) 80%, transparent);
+      text-shadow: 0 0 2.5rem color-mix(in oklch, var(--color-go) 45%, transparent), 0 0.25rem 1rem var(--color-ground);
+      animation: count 1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    }
+    @keyframes count {
+      0% { transform: scale(1.7); opacity: 0; filter: blur(6px); }
+      25% { transform: scale(1); opacity: 1; filter: blur(0); }
+      100% { transform: scale(0.92); opacity: 0.35; }
+    }
+    @media (prefers-reduced-motion: reduce) { .countdown { animation: none; } }
+    .options[open] { animation: rise 0.18s ease-out; }
+    @keyframes rise { from { transform: translateY(0.75rem); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .options[open] { animation: none; } }
     .merge {
       display: inline-flex; align-items: center; gap: 0.375rem; min-height: 2.75rem; padding: 0 0.75rem;
       border-radius: 9999px; color: var(--color-ink-muted); transition: background 0.15s, color 0.15s;
@@ -543,6 +617,8 @@ export class RideSession {
   /** Picks the ride up where it was left, paused, if it was on this route. */
   private restore(routeId: string): void {
     this.restored = true;
+    const ghostId = loadGhostChoice(routeId);
+    if (ghostId) this.pickGhost(ghostId);
     const saved = loadRideInProgress();
     if (saved?.routeId !== routeId) return;
     this.distance.set(saved.distance);
@@ -617,6 +693,62 @@ export class RideSession {
     if (id) this.groupApi.startGroupRide(id).subscribe({ next: () => this.shareGroupPosition(), error: () => this.problem.set('The group ride could not be started. Try again.') });
   }
 
+  protected readonly dev = isDevMode();
+  private readonly locale = inject(LOCALE_ID);
+  private readonly options = viewChild<ElementRef<HTMLDialogElement>>('options');
+
+  protected openOptions(): void {
+    this.options()?.nativeElement.showModal();
+  }
+
+  /** "Nobody" first, then the rides to race. */
+  protected readonly ghostChoices = computed(() => [
+    { id: '', label: 'Nobody', detail: '' },
+    ...(this.ghosts.value() ?? []).map((g) => ({
+      id: g.id,
+      label: `${g.riderName} · ${formatDate(g.startedAt, 'd MMM y', this.locale)}`,
+      detail: `${shortDuration(g.durationS)}${g.completed ? '' : ', unfinished'}`,
+    })),
+  ]);
+
+  /** Who you race and ride with, under the start title. */
+  protected readonly setup = computed(() => {
+    const parts = [];
+    const g = this.ghost();
+    if (g) parts.push(`Racing ${g.riderName}'s ghost`);
+    const n = (this.groupState()?.riders.length ?? 1) - 1;
+    if (this.group()) parts.push(n > 0 ? `with ${n} friend${n > 1 ? 's' : ''}` : 'waiting for friends');
+    return parts.join(' · ');
+  });
+
+  /** The countdown's number, then Go for a moment once everyone starts. */
+  protected readonly go = computed(() => {
+    const c = this.countdown();
+    if (c) return c;
+    return c === 0 && this.elapsed() < 1.5 ? 'Go' : null;
+  });
+
+  protected readonly showMap = signal(localStorage.getItem('ride-map') === 'on');
+  protected toggleMap(): void {
+    this.showMap.update((v) => !v);
+    localStorage.setItem('ride-map', this.showMap() ? 'on' : 'off');
+  }
+  protected readonly mapDots = computed(() => {
+    const r = this.route.value();
+    if (!r) return [];
+    const at = (d: number) => positionAt(r.points, d);
+    return [
+      ...this.rivals().map((x) => ({ ...at(x.distance), color: x.color, r: 3.5 })),
+      { ...at(this.smoothDistance()), color: 'var(--color-go)', r: 5 },
+    ];
+  });
+
+  protected readonly friendQuery = signal('');
+  protected readonly shownFriends = computed(() => {
+    const q = this.friendQuery().trim().toLowerCase();
+    return (this.friends.value() ?? []).filter((f) => f.displayName.toLowerCase().includes(q));
+  });
+
   /** Friends to invite before the start, when not in a group ride yet. */
   private readonly friendsApi = inject(FriendsService);
   protected readonly friends = rxResource({
@@ -640,6 +772,7 @@ export class RideSession {
     this.groupApi.createGroupRide({ routeId, friendIds: [...this.invited()] }).subscribe({
       next: (g) => {
         this.inviting.set(false);
+        this.invited.set(new Set());
         void this.router.navigate([], { queryParams: { group: g.id }, replaceUrl: true });
       },
       error: () => {
@@ -651,6 +784,8 @@ export class RideSession {
 
   protected pickGhost(id: string): void {
     this.ghost.set(null);
+    const routeId = this.route.value()?.id;
+    if (routeId) saveGhostChoice(routeId, id);
     if (!id) return;
     this.rides.getGhost(id).subscribe({
       next: (g) => this.ghost.set(g),

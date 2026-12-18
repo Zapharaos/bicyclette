@@ -11,9 +11,14 @@
 
 export interface GroupridesInvite { 
     createdAt: string;
+    host: boolean;
     hostAvatarUrl: string;
     hostName: string;
     id: string;
+    /**
+     * Joined: the rider is in it already (host included), so it reopens instead of asking.
+     */
+    joined: boolean;
     routeDistanceM: number;
     routeName: string;
 }

@@ -44,9 +44,20 @@ import { Pending } from './pending';
             @for (g of invites.value(); track g.id) {
               <li class="flex flex-wrap items-center gap-3 px-4 py-3">
                 <app-avatar [url]="g.hostAvatarUrl" [name]="g.hostName" />
-                <span class="min-w-0 flex-1"><span class="font-medium">{{ g.hostName }}</span> asks you to ride <span class="font-medium">{{ g.routeName }}</span> together</span>
-                <button type="button" class="btn-go" [disabled]="busy()" (click)="join(g.id)">Join</button>
-                <button type="button" class="btn-quiet" [disabled]="busy()" (click)="act(groupApi.declineGroupRide(g.id))">Decline</button>
+                <span class="min-w-0 flex-1">
+                  @if (g.host) {
+                    Your group ride on <span class="font-medium">{{ g.routeName }}</span>
+                  } @else if (g.joined) {
+                    Riding <span class="font-medium">{{ g.routeName }}</span> with <span class="font-medium">{{ g.hostName }}</span>
+                  } @else {
+                    <span class="font-medium">{{ g.hostName }}</span> asks you to ride <span class="font-medium">{{ g.routeName }}</span> together
+                  }
+                </span>
+                <!-- Joined already: back into the ride, after a closed tab or a lost connection. -->
+                <button type="button" class="btn-go" [disabled]="busy()" (click)="join(g.id)">{{ g.joined ? 'Rejoin' : 'Join' }}</button>
+                @if (!g.joined) {
+                  <button type="button" class="btn-quiet" [disabled]="busy()" (click)="act(groupApi.declineGroupRide(g.id))">Decline</button>
+                }
               </li>
             }
           </ul>

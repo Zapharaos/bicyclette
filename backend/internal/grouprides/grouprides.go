@@ -58,7 +58,7 @@ type CreateInput struct {
 	FriendIDs []uuid.UUID `json:"friendIds" validate:"required"`
 }
 
-// Invite is a group ride a friend asked the rider to.
+// Invite is a group ride the rider is asked to, joined, or hosts; the last two can be rejoined.
 type Invite struct {
 	ID             uuid.UUID `db:"id" json:"id" validate:"required"`
 	HostName       string    `db:"host_name" json:"hostName" validate:"required"`
@@ -66,6 +66,9 @@ type Invite struct {
 	RouteName      string    `db:"route_name" json:"routeName" validate:"required"`
 	RouteDistanceM float64   `db:"route_distance_m" json:"routeDistanceM" validate:"required"`
 	CreatedAt      time.Time `db:"created_at" json:"createdAt" validate:"required"`
+	// Joined: the rider is in it already (host included), so it reopens instead of asking.
+	Joined bool `db:"joined" json:"joined" validate:"required"`
+	Host   bool `db:"host" json:"host" validate:"required"`
 }
 
 // Joined answers the route the rider rides it on: the host's, or the rider's own copy of it.
@@ -120,12 +123,13 @@ func (s *Store) Create(ctx context.Context, host uuid.UUID, in CreateInput) (uui
 func (s *Store) Invites(ctx context.Context, me uuid.UUID) ([]Invite, error) {
 	v := []Invite{}
 	err := s.db.SelectContext(ctx, &v, `SELECT g.id, u.display_name AS host_name, u.avatar_url AS host_avatar_url,
-			r.name AS route_name, r.distance_m AS route_distance_m, g.created_at
-		FROM group_ride_riders gr
-		JOIN group_rides g ON g.id = gr.group_ride_id
+			r.name AS route_name, r.distance_m AS route_distance_m, g.created_at,
+			g.host_id = $1 OR COALESCE(gr.joined, false) AS joined, g.host_id = $1 AS host
+		FROM group_rides g
 		JOIN users u ON u.id = g.host_id
 		JOIN routes r ON r.id = g.route_id
-		WHERE gr.user_id = $1 AND NOT gr.joined AND `+recent+` ORDER BY g.created_at DESC`, me)
+		LEFT JOIN group_ride_riders gr ON gr.group_ride_id = g.id AND gr.user_id = $1
+		WHERE (g.host_id = $1 OR gr.user_id = $1) AND `+recent+` ORDER BY g.created_at DESC`, me)
 	return v, err
 }
 
@@ -262,10 +266,10 @@ func (s *Store) CreateGroupRide(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, Joined{ID: id, RouteID: in.RouteID})
 }
 
-// ListInvites answers the group rides friends invited the rider to, in the last 12 hours.
+// ListInvites answers the rider's group rides of the last 12 hours: invites, and the ones they are in, to rejoin.
 //
 //	@Id			ListInvites
-//	@Summary	List my group-ride invites
+//	@Summary	List my group rides and invites
 //	@Tags		GroupRides
 //	@Security	Bearer
 //	@Produce	json

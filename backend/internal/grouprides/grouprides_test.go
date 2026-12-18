@@ -52,8 +52,14 @@ func TestGroupRide(t *testing.T) {
 	if err != nil || j.RouteID == route.ID {
 		t.Fatalf("bob joins on %v, %v: want his own copy", j.RouteID, err)
 	}
-	if v, _ := s.Invites(ctx, bob); len(v) != 0 {
-		t.Fatalf("invite still pending after joining: %+v", v)
+	if v, _ := s.Invites(ctx, bob); len(v) != 1 || !v[0].Joined || v[0].Host {
+		t.Fatalf("bob's joined ride, to rejoin: %+v", v)
+	}
+	if p, _ := friends.NewStore(db).Pending(ctx, bob); p.GroupRides != 0 {
+		t.Fatalf("a joined ride still counts as pending: %+v", p)
+	}
+	if v, _ := s.Invites(ctx, host); len(v) != 1 || !v[0].Host || !v[0].Joined {
+		t.Fatalf("host's own ride, to rejoin: %+v", v)
 	}
 	if hj, _ := s.Join(ctx, host, id); hj.RouteID != route.ID {
 		t.Fatalf("host rides on %v", hj.RouteID)
