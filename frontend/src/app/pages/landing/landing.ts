@@ -43,7 +43,7 @@ export class Landing {
     'M0,250 L60,238 L120,244 L190,214 L250,222 L320,180 L370,190 L440,132 L490,146 L560,96 L610,110 L680,58 L730,72 L800,40 L860,92 L920,118 L1000,104';
 
   readonly steps = [
-    { title: 'Connect', text: 'Pair your smart trainer over Bluetooth, and a heart-rate source such as a watch broadcasting HR.' },
+    { title: 'Connect', text: 'Pair your smart trainer over Bluetooth and add a heart-rate sensor.' },
     { title: 'Ride a real road', text: 'Import any route as GPX. The trainer follows its slope while you shift virtual gears.' },
     { title: 'Send it to Strava', text: 'When you finish, the ride goes to Strava with power, cadence, heart rate and the route.' },
   ];

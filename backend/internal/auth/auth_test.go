@@ -260,6 +260,7 @@ func newTestAuth(t *testing.T, override map[string]any) *testEnv {
 		"auth.strava.auth_url":             strava.URL + "/oauth/authorize",
 		"auth.strava.token_url":            strava.URL + "/oauth/token",
 		"auth.oidc.enabled":                true,
+		"auth.oidc.sign_up":                true,
 		"auth.oidc.provider_name":          "Tinyauth",
 		"auth.oidc.issuer_url":             idp.srv.URL,
 		"auth.oidc.client_id":              "bicyclette",
@@ -405,12 +406,14 @@ func TestSignUpRules(t *testing.T) {
 		provider string
 		want     string // login error, "" = signed in
 	}{
-		"registration closed":       {map[string]any{"auth.registration.enabled": false}, providerStrava, "signups-closed"},
-		"Strava sign-up off":        {map[string]any{"auth.strava.sign_up": false}, providerStrava, "signups-closed"},
-		"Strava sign-in off":        {map[string]any{"auth.strava.sign_in": false}, providerStrava, "provider-disabled"},
-		"OIDC open with Strava off": {map[string]any{"auth.strava.sign_up": false}, providerOIDC, ""},
-		"OIDC disabled":             {map[string]any{"auth.oidc.enabled": false}, providerOIDC, "provider-disabled"},
-		"unknown provider":          {nil, "github", "provider-disabled"},
+		"registration closed":               {map[string]any{"auth.registration.enabled": false}, providerStrava, "signups-closed"},
+		"SSO open with registration closed": {map[string]any{"auth.registration.enabled": false}, providerOIDC, ""},
+		"Strava sign-up off":                {map[string]any{"auth.strava.sign_up": false}, providerStrava, "signups-closed"},
+		"Strava sign-in off":                {map[string]any{"auth.strava.sign_in": false}, providerStrava, "provider-disabled"},
+		"OIDC open with Strava off":         {map[string]any{"auth.strava.sign_up": false}, providerOIDC, ""},
+		"OIDC sign-up off":                  {map[string]any{"auth.oidc.sign_up": false}, providerOIDC, "signups-closed"},
+		"OIDC disabled":                     {map[string]any{"auth.oidc.enabled": false}, providerOIDC, "provider-disabled"},
+		"unknown provider":                  {nil, "github", "provider-disabled"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newTestAuth(t, tc.override)

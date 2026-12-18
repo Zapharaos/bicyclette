@@ -103,8 +103,23 @@ export function loadRideInProgress(): RideInProgress | null {
 
 export const saveRideInProgress = (r: RideInProgress | null) => {
   if (r) localStorage.setItem(RIDE_KEY, JSON.stringify(r));
-  else [RIDE_KEY, SAMPLES_KEY].forEach((k) => localStorage.removeItem(k));
+  else [RIDE_KEY, SAMPLES_KEY, GHOST_KEY].forEach((k) => localStorage.removeItem(k));
 };
+
+/** The ghost picked on a route, so a reload races the same one. */
+const GHOST_KEY = 'ride-in-progress-ghost';
+
+export function loadGhostChoice(routeId: string): string | null {
+  try {
+    const g = JSON.parse(localStorage.getItem(GHOST_KEY) ?? 'null');
+    return g?.routeId === routeId ? g.rideId : null;
+  } catch {
+    return null;
+  }
+}
+
+export const saveGhostChoice = (routeId: string, rideId: string) =>
+  rideId ? localStorage.setItem(GHOST_KEY, JSON.stringify({ routeId, rideId })) : localStorage.removeItem(GHOST_KEY);
 
 /** One second of a ride: [unix s, lat, lon, ele, distance m, power W, cadence rpm, hr bpm, part]. */
 export type Sample = number[];

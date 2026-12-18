@@ -9,8 +9,8 @@ import { Shell } from '@pages/shell/shell';
 import { Admin } from './admin';
 
 const SWITCHES = {
-  registration: true, stravaSignIn: true, stravaSignUp: false,
-  locked: { registration: false, stravaSignIn: false, stravaSignUp: true }, stravaAvailable: true,
+  registration: true, stravaSignIn: true, stravaSignUp: false, oidcSignUp: true,
+  locked: { registration: false, stravaSignIn: false, stravaSignUp: true, oidcSignUp: false }, stravaAvailable: true,
 };
 const ROLES = [
   { id: 'r1', name: 'superadmin', permissions: ['*'] },
@@ -68,7 +68,7 @@ describe('Admin', () => {
     stravaSignIn.click();
     const put = http.expectOne('/api/v1/admin/settings/sign-in');
     expect(put.request.method).toBe('PUT');
-    expect(put.request.body).toEqual({ registration: true, stravaSignIn: false, stravaSignUp: false });
+    expect(put.request.body).toEqual({ registration: true, stravaSignIn: false, stravaSignUp: false, oidcSignUp: true });
   });
 
   it('explains why the last superadmin cannot step down', async () => {

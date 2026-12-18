@@ -13,6 +13,9 @@ const PAD = 8;
         <polyline [attr.points]="s.line" class="stroke-go" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
         <circle [attr.cx]="s.start[0]" [attr.cy]="s.start[1]" r="3.5" class="fill-go" />
         <circle [attr.cx]="s.end[0]" [attr.cy]="s.end[1]" r="3.5" class="fill-surface stroke-go" stroke-width="2" vector-effect="non-scaling-stroke" />
+        @for (d of s.dots; track $index) {
+          <circle [attr.cx]="d.x" [attr.cy]="d.y" [attr.r]="d.r" [attr.fill]="d.color" class="stroke-ground" stroke-width="1.5" />
+        }
       </svg>
     }
   `,
@@ -20,6 +23,8 @@ const PAD = 8;
 export class RouteOutline {
   /** [lat, lon] pairs. */
   readonly preview = input.required<number[][]>();
+  /** Riders on it, drawn over the line; the last one on top. */
+  readonly dots = input<{ lat: number; lon: number; color: string; r?: number }[]>([]);
 
   protected readonly size = SIZE;
 
@@ -40,6 +45,10 @@ export class RouteOutline {
     const oy = PAD + (SIZE - 2 * PAD - h * scale) / 2;
     const at = (p: number[]) => [+(ox + (p[0] - x0) * scale).toFixed(1), +(oy + (p[1] - y0) * scale).toFixed(1)];
     const placed = xy.map(at);
-    return { line: placed.map((p) => p.join(',')).join(' '), start: placed[0], end: placed[placed.length - 1] };
+    const dots = this.dots().map((d) => {
+      const [x, y] = at([d.lon * k, -d.lat]);
+      return { x, y, color: d.color, r: d.r ?? 4 };
+    });
+    return { line: placed.map((p) => p.join(',')).join(' '), start: placed[0], end: placed[placed.length - 1], dots };
   });
 }

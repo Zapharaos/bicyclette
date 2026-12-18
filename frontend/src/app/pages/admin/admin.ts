@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LucideActivity, LucideArrowLeft, LucideLogIn, LucideShield, LucideShieldCheck, LucideUsers } from '@lucide/angular';
+import { LucideArrowLeft, LucideLogIn, LucideShield, LucideShieldCheck, LucideUsers } from '@lucide/angular';
 
 import { CurrentUser } from '@core/auth/current-user';
 import { can } from '@core/auth/permissions';
@@ -14,7 +14,7 @@ import { AdminStrava } from './admin-strava';
 @Component({
   selector: 'app-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AdminRiders, AdminRoles, AdminSignIn, AdminSso, AdminStrava, RouterLink, LucideActivity, LucideArrowLeft, LucideLogIn, LucideShield, LucideShieldCheck, LucideUsers],
+  imports: [AdminRiders, AdminRoles, AdminSignIn, AdminSso, AdminStrava, RouterLink, LucideArrowLeft, LucideLogIn, LucideShield, LucideShieldCheck, LucideUsers],
   template: `
     <main class="page">
       <a routerLink="/settings" class="-mt-2 mb-2 inline-flex min-h-11 items-center gap-2 text-ink-muted hover:text-ink md:hidden">
@@ -30,7 +30,7 @@ import { AdminStrava } from './admin-strava';
             <button type="button" class="tab" [attr.aria-pressed]="tab() === t.id" (click)="tab.set(t.id)">
               @switch (t.id) {
                 @case ('sign-in') { <svg lucideLogIn class="size-5" aria-hidden="true"></svg> }
-                @case ('strava') { <svg lucideActivity class="size-5" aria-hidden="true"></svg> }
+                @case ('strava') { <img src="strava/strava.svg" alt="" class="size-5" /> }
                 @case ('sso') { <svg lucideShieldCheck class="size-5" aria-hidden="true"></svg> }
                 @case ('riders') { <svg lucideUsers class="size-5" aria-hidden="true"></svg> }
                 @case ('roles') { <svg lucideShield class="size-5" aria-hidden="true"></svg> }

@@ -27,10 +27,11 @@ type Switches struct {
 	Registration bool `json:"registration" validate:"required"`
 	StravaSignIn bool `json:"stravaSignIn" validate:"required"`
 	StravaSignUp bool `json:"stravaSignUp" validate:"required"`
+	OIDCSignUp   bool `json:"oidcSignUp" validate:"required"`
 }
 
 func (s Settings) switches() Switches {
-	return Switches{Registration: s.Registration, StravaSignIn: s.Strava.SignIn, StravaSignUp: s.Strava.SignUp}
+	return Switches{Registration: s.Registration, StravaSignIn: s.Strava.SignIn, StravaSignUp: s.Strava.SignUp, OIDCSignUp: s.OIDCSignUp}
 }
 
 // current returns the configuration with the admin's switches and SSO settings applied.
@@ -44,13 +45,14 @@ func (a *Auth) current(ctx context.Context) (Settings, error) {
 		return s, err
 	}
 	if found {
-		var sw Switches
+		sw := Switches{OIDCSignUp: true} // saved before the switch existed: keep SSO sign-up on
 		if err := json.Unmarshal([]byte(raw), &sw); err != nil {
 			return s, err
 		}
 		s.Registration = s.Registration && sw.Registration
 		s.Strava.SignIn = s.Strava.SignIn && sw.StravaSignIn
 		s.Strava.SignUp = s.Strava.SignUp && sw.StravaSignUp
+		s.OIDCSignUp = s.OIDCSignUp && sw.OIDCSignUp
 	}
 	if oidc, found, err := a.oidcFromStore(ctx); err != nil {
 		return s, err
@@ -94,7 +96,7 @@ func (a *Auth) GetSwitches(w http.ResponseWriter, r *http.Request) {
 	cfg := a.settings.switches()
 	writeJSON(w, AdminSwitches{
 		Switches:        s.switches(),
-		Locked:          Switches{Registration: !cfg.Registration, StravaSignIn: !cfg.StravaSignIn, StravaSignUp: !cfg.StravaSignUp},
+		Locked:          Switches{Registration: !cfg.Registration, StravaSignIn: !cfg.StravaSignIn, StravaSignUp: !cfg.StravaSignUp, OIDCSignUp: !cfg.OIDCSignUp},
 		StravaAvailable: s.Strava.Configured,
 	})
 }
@@ -121,7 +123,7 @@ func (a *Auth) SetSwitches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := a.settings.switches()
-	if (in.Registration && !cfg.Registration) || (in.StravaSignIn && !cfg.StravaSignIn) || (in.StravaSignUp && !cfg.StravaSignUp) {
+	if (in.Registration && !cfg.Registration) || (in.StravaSignIn && !cfg.StravaSignIn) || (in.StravaSignUp && !cfg.StravaSignUp) || (in.OIDCSignUp && !cfg.OIDCSignUp) {
 		http.Error(w, "locked-by-config", http.StatusConflict)
 		return
 	}
@@ -137,10 +139,12 @@ func (a *Auth) SetSwitches(w http.ResponseWriter, r *http.Request) {
 
 // Settings decides who may sign in and sign up, and how.
 type Settings struct {
-	// Registration lets people without an account create one (any provider).
+	// Registration lets people without an account create one (every provider but SSO, which has OIDCSignUp).
 	Registration bool
 	Strava       StravaSettings
 	OIDC         OIDCSettings
+	// OIDCSignUp lets an unknown single sign-on user create an account.
+	OIDCSignUp bool
 }
 
 // StravaSettings: Strava is always linkable (ride upload) once the app is configured;
@@ -183,6 +187,7 @@ type OIDCSettings struct {
 func SettingsFromConfig() Settings {
 	return Settings{
 		Registration: viper.GetBool("auth.registration.enabled"),
+		OIDCSignUp:   viper.GetBool("auth.oidc.sign_up"),
 		Strava: StravaSettings{
 			Configured:   viper.GetString("auth.strava.client_id") != "" && viper.GetString("auth.strava.client_secret") != "",
 			ClientID:     viper.GetString("auth.strava.client_id"),
@@ -244,10 +249,16 @@ func (s Settings) signInEnabled(provider string) bool {
 }
 
 func (s Settings) signUpEnabled(provider string) bool {
-	if !s.Registration || !s.signInEnabled(provider) {
+	if !s.signInEnabled(provider) {
 		return false
 	}
-	return provider != providerStrava || s.Strava.SignUp
+	switch provider {
+	case providerStrava:
+		return s.Registration && s.Strava.SignUp
+	case providerOIDC:
+		return s.OIDCSignUp // own switch: the provider already decides who may sign in
+	}
+	return false
 }
 
 // PublicProvider is a sign-in button on the login page.

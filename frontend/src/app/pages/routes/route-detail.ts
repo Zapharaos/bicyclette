@@ -49,8 +49,13 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent, saveR
       @if (route.value(); as r) {
         <div class="mt-2 flex flex-wrap items-end gap-3 sm:gap-4">
           <h1 class="page-title basis-full break-words max-sm:text-3xl sm:flex-1 sm:basis-auto">{{ r.name }}</h1>
-          <a [routerLink]="['/ride', r.id]" class="btn-go">Ride this route</a>
-          <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="busy()" (click)="remove(r.id, r.name)">Delete</button>
+          @if (r.mine) {
+            <a [routerLink]="['/ride', r.id]" class="btn-go">Ride this route</a>
+            <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="busy()" (click)="remove(r.id, r.name)">Delete</button>
+          } @else {
+            <!-- A friend's route: riding it needs a copy of your own, where your rides are saved. -->
+            <button type="button" class="btn-go disabled:opacity-60" [disabled]="busy()" (click)="copy(r.id)">Copy to my routes</button>
+          }
         </div>
 
         <ul class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 font-display text-xl font-semibold tabular-nums sm:mt-5 sm:gap-x-6 sm:gap-y-3 sm:text-2xl" aria-label="Route summary">
@@ -200,6 +205,17 @@ export class RouteDetail {
     }
     saveRouteSpeed(id, kmh);
     this.customSpeed.set({ id, kmh });
+  }
+
+  protected copy(id: string): void {
+    this.busy.set(true);
+    this.api.copyRoute(id).subscribe({
+      next: (c) => {
+        this.busy.set(false);
+        void this.router.navigate(['/routes', c.id]);
+      },
+      error: () => this.busy.set(false),
+    });
   }
 
   protected async remove(id: string, name: string): Promise<void> {

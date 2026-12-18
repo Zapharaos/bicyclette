@@ -12,6 +12,7 @@ import { AuthSwitches } from './auth-switches';
 
 export interface AuthAdminSwitches { 
     locked: AuthSwitches;
+    oidcSignUp: boolean;
     registration: boolean;
     stravaAvailable: boolean;
     stravaSignIn: boolean;
