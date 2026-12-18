@@ -5,11 +5,12 @@ import { RidesService } from '@core/api';
 import { hoursMinutes, km } from '../routes/route-data';
 import { RideList } from './ride-list';
 import { RideStats } from './ride-stats';
+import { FriendRides } from './friend-rides';
 
 @Component({
   selector: 'app-rides',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RideList, RideStats],
+  imports: [RideList, RideStats, FriendRides],
   template: `
     <main class="page">
       <h1 class="page-title">Activities</h1>
@@ -31,9 +32,19 @@ import { RideStats } from './ride-stats';
         >
           <span class="tab-label">Statistics</span>
         </button>
+        <button
+          type="button"
+          class="tab"
+          [attr.aria-pressed]="tab() === 'friends'"
+          (click)="tab.set('friends')"
+        >
+          <span class="tab-label">Friends</span>
+        </button>
       </div>
       @if (tab() === 'stats') {
         <app-ride-stats class="mt-6 block" />
+      } @else if (tab() === 'friends') {
+        <app-friend-rides class="mt-6 block" />
       } @else {
         @if (rides.error()) {
           <p class="mt-6 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">
@@ -66,7 +77,7 @@ export class Rides {
   private readonly api = inject(RidesService);
   /** ?export= after a ride is saved: its export sheet opens. */
   readonly export = input<string>();
-  protected readonly tab = signal<'rides' | 'stats'>('rides');
+  protected readonly tab = signal<'rides' | 'stats' | 'friends'>('rides');
   protected readonly rides = rxResource({ stream: () => this.api.listRides() });
   protected readonly totals = computed(() => {
     const list = this.rides.value() ?? [];

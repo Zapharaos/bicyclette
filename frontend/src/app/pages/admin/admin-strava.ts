@@ -13,7 +13,11 @@ import { explain } from './admin-api';
   imports: [FormsModule],
   template: `
     <section class="mt-6 sm:mt-8" aria-labelledby="strava-title">
-      <h2 id="strava-title" class="section-title">Strava</h2>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="strava-title" class="section-title">Strava</h2>
+        <!-- Strava's official API logo (brand guidelines 1.2), unmodified. -->
+        <img src="strava/powered-by-strava-white.svg" alt="Powered by Strava" width="182" height="18" />
+      </div>
       <p class="mt-1 text-ink-muted">
         Your Strava API application, from
         <a class="underline" href="https://www.strava.com/settings/api" target="_blank" rel="noopener">strava.com/settings/api</a>.

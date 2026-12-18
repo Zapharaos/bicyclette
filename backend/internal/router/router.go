@@ -7,6 +7,8 @@ import (
 
 	"github.com/Zapharaos/bicyclette/backend/internal/admin"
 	"github.com/Zapharaos/bicyclette/backend/internal/auth"
+	"github.com/Zapharaos/bicyclette/backend/internal/friends"
+	"github.com/Zapharaos/bicyclette/backend/internal/grouprides"
 	"github.com/Zapharaos/bicyclette/backend/internal/handlers"
 	"github.com/Zapharaos/bicyclette/backend/internal/routes"
 	"github.com/Zapharaos/bicyclette/backend/internal/users"
@@ -22,7 +24,7 @@ type Router struct {
 	Router *chi.Mux
 }
 
-func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store) *Router {
+func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, fr *friends.Store, gr *grouprides.Store) *Router {
 	r := chi.NewRouter()
 
 	// A good base middleware stack
@@ -77,17 +79,34 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store) *
 			r.Delete("/user/identities/{provider}", a.Unlink)
 			r.Put("/user/password", a.ChangePassword)
 
+			r.Get("/user/pending", fr.GetPending)
+			r.Get("/friends", fr.ListFriends)
+			r.Post("/friends", fr.RequestFriend)
+			r.Post("/friends/{id}/accept", fr.AcceptFriend)
+			r.Delete("/friends/{id}", fr.RemoveFriend)
+
+			r.Post("/group-rides", gr.CreateGroupRide)
+			r.Get("/group-rides/invites", gr.ListInvites)
+			r.Post("/group-rides/{id}/join", gr.JoinGroupRide)
+			r.Post("/group-rides/{id}/decline", gr.DeclineGroupRide)
+			r.Post("/group-rides/{id}/start", gr.StartGroupRide)
+			r.Post("/group-rides/{id}/position", gr.PostPosition)
+
 			r.Get("/routes", rts.ListRoutes)
 			r.Post("/routes", rts.ImportRoute)
 			r.Get("/routes/{id}", rts.GetRoute)
 			r.Delete("/routes/{id}", rts.DeleteRoute)
+			r.Post("/routes/{id}/copy", rts.CopyRoute)
+			r.Get("/routes/{id}/ghosts", rts.ListGhosts)
 			r.Get("/rides", rts.ListRides)
 			r.Get("/rides/stats", rts.GetRideStats)
+			r.Get("/rides/friends", rts.ListFriendRides)
 			r.Post("/rides", rts.SaveRide)
 			r.Post("/rides/steps/tcx", routes.ExportStep)
 			r.Post("/rides/steps/strava", routes.UploadStepToStrava(a))
 			r.Get("/rides/{id}/tcx", rts.ExportRide)
 			r.Get("/rides/{id}/steps", rts.ListSteps)
+			r.Get("/rides/{id}/ghost", rts.GetGhost)
 			r.Post("/rides/{id}/steps/{n}/merge", rts.MergeSteps)
 			r.Post("/rides/{id}/strava", rts.UploadToStrava(a))
 

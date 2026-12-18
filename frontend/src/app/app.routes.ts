@@ -39,6 +39,7 @@ export const routes: Routes = [
       { path: 'rides', title: 'Activities · Bicyclette', loadComponent: () => import('@pages/rides/rides').then((m) => m.Rides) },
       { path: 'routes', title: 'Routes · Bicyclette', loadComponent: () => import('@pages/routes/routes').then((m) => m.RoutesPage) },
       { path: 'routes/:id', title: 'Route · Bicyclette', loadComponent: () => import('@pages/routes/route-detail').then((m) => m.RouteDetail) },
+      { path: 'friends', title: 'Friends · Bicyclette', loadComponent: () => import('@pages/friends/friends').then((m) => m.Friends) },
       { path: 'devices', title: 'Devices · Bicyclette', loadComponent: () => import('@pages/devices/devices').then((m) => m.DevicesPage) },
       { path: 'settings', title: 'Settings · Bicyclette', loadComponent: () => import('@pages/settings/settings').then((m) => m.Settings) },
       { path: 'admin', title: 'Admin · Bicyclette', loadComponent: () => import('@pages/admin/admin').then((m) => m.Admin) },

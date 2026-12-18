@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/auth"
@@ -98,6 +99,48 @@ func (s *Store) ListRides(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, v)
+}
+
+// FriendRide is a friend's ride, with who rode it.
+type FriendRide struct {
+	Ride
+	RiderID        uuid.UUID `db:"rider_id" json:"riderId" validate:"required"`
+	RiderName      string    `db:"rider_name" json:"riderName" validate:"required"`
+	RiderAvatarURL string    `db:"rider_avatar_url" json:"riderAvatarUrl" validate:"required"`
+}
+
+// ListFriendRides answers the friends' latest rides, newest first.
+//
+//	@Id			ListFriendRides
+//	@Summary	List my friends' rides
+//	@Tags		Rides
+//	@Security	Bearer
+//	@Produce	json
+//	@Success	200	{array}	FriendRide
+//	@Router		/api/v1/rides/friends [get]
+func (s *Store) ListFriendRides(w http.ResponseWriter, r *http.Request) {
+	userID, _ := auth.UserID(r.Context())
+	v, err := s.FriendRides(r.Context(), userID)
+	if err != nil {
+		zap.L().Error("routes.ListFriendRides", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, v)
+}
+
+func (s *Store) FriendRides(ctx context.Context, userID uuid.UUID) ([]FriendRide, error) {
+	v := []FriendRide{}
+	// shortcut: the latest 100 only, no paging; add a ?before= cursor if friends ride that much.
+	err := s.db.SelectContext(ctx, &v, `SELECT `+prefixed("r.", rideColumns)+`, u.id AS rider_id, u.display_name AS rider_name, u.avatar_url AS rider_avatar_url
+		FROM rides r JOIN users u ON u.id = r.user_id
+		WHERE are_friends(r.user_id, $1) ORDER BY r.started_at DESC LIMIT 100`, userID)
+	return v, err
+}
+
+// prefixed qualifies each of a comma-separated column list with a table alias.
+func prefixed(alias, columns string) string {
+	return alias + strings.ReplaceAll(columns, ", ", ", "+alias)
 }
 
 // SaveRide stores a finished ride on one of the rider's routes.

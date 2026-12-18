@@ -10,9 +10,13 @@
 
 
 export interface RoutesTotals { 
+    /**
+     * Completed counts the rides that reached the route\'s finish.
+     */
     completed: number;
     distanceM: number;
     durationS: number;
     elevationGainM: number;
     rides: number;
 }
+
