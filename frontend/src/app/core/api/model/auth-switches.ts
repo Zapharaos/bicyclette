@@ -13,5 +13,6 @@ export interface AuthSwitches {
     registration: boolean;
     stravaSignIn: boolean;
     stravaSignUp: boolean;
+    oidcSignUp: boolean;
 }
 

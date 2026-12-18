@@ -260,6 +260,7 @@ func newTestAuth(t *testing.T, override map[string]any) *testEnv {
 		"auth.strava.auth_url":             strava.URL + "/oauth/authorize",
 		"auth.strava.token_url":            strava.URL + "/oauth/token",
 		"auth.oidc.enabled":                true,
+		"auth.oidc.sign_up":                true,
 		"auth.oidc.provider_name":          "Tinyauth",
 		"auth.oidc.issuer_url":             idp.srv.URL,
 		"auth.oidc.client_id":              "bicyclette",
@@ -409,6 +410,7 @@ func TestSignUpRules(t *testing.T) {
 		"Strava sign-up off":        {map[string]any{"auth.strava.sign_up": false}, providerStrava, "signups-closed"},
 		"Strava sign-in off":        {map[string]any{"auth.strava.sign_in": false}, providerStrava, "provider-disabled"},
 		"OIDC open with Strava off": {map[string]any{"auth.strava.sign_up": false}, providerOIDC, ""},
+		"OIDC sign-up off":          {map[string]any{"auth.oidc.sign_up": false}, providerOIDC, "signups-closed"},
 		"OIDC disabled":             {map[string]any{"auth.oidc.enabled": false}, providerOIDC, "provider-disabled"},
 		"unknown provider":          {nil, "github", "provider-disabled"},
 	} {

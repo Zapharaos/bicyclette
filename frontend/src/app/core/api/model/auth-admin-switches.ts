@@ -16,5 +16,6 @@ export interface AuthAdminSwitches {
     stravaAvailable: boolean;
     stravaSignIn: boolean;
     stravaSignUp: boolean;
+    oidcSignUp: boolean;
 }
 
