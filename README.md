@@ -5,7 +5,7 @@
 [![Frontend CI](https://github.com/Zapharaos/bicyclette/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/Zapharaos/bicyclette/actions/workflows/frontend.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Ride real roads on your home trainer. Bicyclette connects to a smart trainer and a heart-rate source over Bluetooth, plays a route you imported as GPX with the trainer following its slope, and sends the ride to Strava when you are done.
+Ride real roads on your home trainer, alone or with friends. Bicyclette connects to a smart trainer and a heart-rate source over Bluetooth, plays a route you imported as GPX with the trainer following its slope, lets you race a friend's ghost or ride together live, and sends the ride to Strava when you are done.
 
 ![A route in Bicyclette: the road on a map, with its distance, climbing and estimated time](frontend/public/landing/route.png)
 
@@ -13,9 +13,14 @@ Ride real roads on your home trainer. Bicyclette connects to a smart trainer and
 
 - **Ride real routes**: import any GPX; the trainer (FTMS) follows the slope while you shift virtual gears.
 - **Live ride screen**: big numbers for power, cadence, heart rate and speed, readable from the saddle.
+- **Friends**: add friends with a code, see their rides, and copy the roads they rode.
+- **Ghost races**: race your own or a friend's earlier ride on the same road, with the gap shown as you go.
+- **Group rides**: invite friends to ride a road together; a shared countdown, then everyone live on the road and the profile.
 - **Activities**: every ride kept, with its steps, and exportable as TCX.
 - **Strava**: sign in with Strava and upload rides to it.
 - **Accounts**: sign in with Strava, your own OIDC provider, or a password; roles and an admin panel for the instance owner.
+
+![Riding a climb with a friend live beside you and another friend's ghost to chase](frontend/public/landing/ride-friends.png)
 
 ## Stack
 

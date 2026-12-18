@@ -45,6 +45,7 @@ export class Landing {
   readonly steps = [
     { title: 'Connect', text: 'Pair your smart trainer over Bluetooth, and a heart-rate source such as a watch broadcasting HR.' },
     { title: 'Ride a real road', text: 'Import any route as GPX. The trainer follows its slope while you shift virtual gears.' },
+    { title: 'Ride with friends', text: "Race the ghost of a friend's ride on the same road, or invite friends to ride it together, live." },
     { title: 'Send it to Strava', text: 'When you finish, the ride goes to Strava with power, cadence, heart rate and the route.' },
   ];
 }
