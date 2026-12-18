@@ -329,12 +329,11 @@ const SAVE_SAMPLES_MS = 10_000;
     .countdown {
       font-size: clamp(9rem, 42vh, 22rem); font-weight: 700; line-height: 1; letter-spacing: -0.02em;
       color: color-mix(in oklch, var(--color-go) 80%, transparent);
-      text-shadow: 0 0 1.25rem color-mix(in oklch, var(--color-go) 30%, transparent);
       animation: count 1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
     }
     @keyframes count {
-      0% { transform: scale(1.7); opacity: 0; filter: blur(2px); }
-      25% { transform: scale(1); opacity: 1; filter: blur(0); }
+      0% { transform: scale(1.7); opacity: 0; }
+      25% { transform: scale(1); opacity: 1; }
       100% { transform: scale(0.92); opacity: 0.35; }
     }
     .veil { animation: veil 0.3s ease-out both; }
