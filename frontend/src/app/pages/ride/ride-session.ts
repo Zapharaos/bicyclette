@@ -97,7 +97,7 @@ const SAVE_SAMPLES_MS = 10_000;
               </button>
             }
             @if (showMap()) {
-              <div class="absolute inset-0 p-6"><app-route-outline [preview]="r.preview" [dots]="mapDots()" /></div>
+              <div class="absolute inset-0 rounded-2xl border border-line bg-ground p-6" role="img" aria-label="The whole route, with everyone on it"><app-route-outline [preview]="r.preview" [dots]="mapDots()" /></div>
             } @else {
               <app-road-view class="absolute inset-0" [points]="r.points" [distance]="smoothDistance()" [cadence]="legCadence()" [speed]="speed()" [place]="place()" [full]="profile.fullRoad" [others]="rivals()" />
             }
@@ -113,7 +113,7 @@ const SAVE_SAMPLES_MS = 10_000;
               }
             }
             @if (go(); as n) {
-              <div class="veil pointer-events-none absolute inset-0 z-30 grid place-items-center overflow-hidden bg-ground/45 backdrop-blur-md" aria-live="assertive">
+              <div class="veil pointer-events-none absolute inset-0 z-30 grid place-items-center overflow-hidden rounded-2xl border border-line bg-ground/40 backdrop-blur-[3px]" aria-live="assertive">
                 @for (k of [n]; track k) { <span class="countdown font-display">{{ k }}</span> }
               </div>
             }
@@ -329,11 +329,11 @@ const SAVE_SAMPLES_MS = 10_000;
     .countdown {
       font-size: clamp(9rem, 42vh, 22rem); font-weight: 700; line-height: 1; letter-spacing: -0.02em;
       color: color-mix(in oklch, var(--color-go) 80%, transparent);
-      text-shadow: 0 0 2.5rem color-mix(in oklch, var(--color-go) 45%, transparent), 0 0.25rem 1rem var(--color-ground);
+      text-shadow: 0 0 1.25rem color-mix(in oklch, var(--color-go) 30%, transparent);
       animation: count 1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
     }
     @keyframes count {
-      0% { transform: scale(1.7); opacity: 0; filter: blur(6px); }
+      0% { transform: scale(1.7); opacity: 0; filter: blur(2px); }
       25% { transform: scale(1); opacity: 1; filter: blur(0); }
       100% { transform: scale(0.92); opacity: 0.35; }
     }
