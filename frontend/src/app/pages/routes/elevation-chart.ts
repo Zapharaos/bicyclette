@@ -34,6 +34,10 @@ const PAD = { top: 12, right: 8, bottom: 28, left: 64 };
           <path [attr.d]="s.d" [attr.fill]="s.color" fill-opacity="0.85" />
         }
         <path [attr.d]="line()" fill="none" class="stroke-ink" stroke-width="2" stroke-linejoin="round" />
+        @for (r of dots(); track r.id) {
+          <circle [attr.cx]="r.x" [attr.cy]="r.y" r="7" [attr.fill]="r.color" [attr.fill-opacity]="r.ghost ? 0.6 : 1" class="stroke-ground" stroke-width="2" />
+          <text [attr.x]="r.x" [attr.y]="r.y - 13" text-anchor="middle" class="fill-ink text-[14px] font-semibold" paint-order="stroke" stroke="var(--color-ground)" stroke-width="4">{{ r.name }}</text>
+        }
         @if (hover(); as c) {
           <line [attr.x1]="c.x" [attr.x2]="c.x" [attr.y1]="pad.top" [attr.y2]="h - pad.bottom" class="stroke-ink" stroke-width="1" />
           <circle [attr.cx]="c.x" [attr.cy]="c.y" r="6" class="fill-go stroke-ground" stroke-width="2" />
@@ -65,6 +69,14 @@ export class ElevationChart {
   readonly cursor = model<number | null>(null);
   /** km/h, for the time it takes to reach the cursor. */
   readonly speed = input(0);
+  /** Others on the route while riding: a dot each where they are. */
+  readonly riders = input<{ id: string; name: string; distance: number; color: string; ghost: boolean }[]>([]);
+
+  protected readonly dots = computed(() => {
+    const pts = this.points();
+    const { x, y } = this.scale();
+    return this.riders().map((r) => ({ ...r, x: x(r.distance), y: y(pts[indexAt(pts, r.distance)].ele) }));
+  });
 
   /** Metres climbed from the start to each point, counted like the route's total (1 m threshold). */
   private readonly climbedTo = computed(() => {

@@ -5,7 +5,16 @@ export interface Rival {
   /** m along the route. */
   distance: number;
   ghost: boolean;
+  /** Still riding: their legs turn on the road. */
+  moving: boolean;
+  /** Jersey and dot colour, the same on the road, the progress bar and the profile. */
+  color: string;
 }
+
+/** Jerseys for the others; yours stays signal green. */
+export const RIVAL_COLORS = ['oklch(0.74 0.14 240)', 'oklch(0.78 0.16 60)', 'oklch(0.72 0.17 350)', 'oklch(0.74 0.15 300)', 'oklch(0.8 0.13 190)'];
+/** A ghost rides in grey, see-through. */
+export const GHOST_COLOR = 'oklch(0.85 0.01 215)';
 
 /** Where a ghost was after `t` moving seconds; track is [moving s, distance m] pairs in time order. */
 export function ghostDistance(track: number[][], t: number): number {

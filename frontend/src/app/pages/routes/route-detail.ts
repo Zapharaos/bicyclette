@@ -14,8 +14,7 @@ import {
 } from '@lucide/angular';
 import { ask } from '@core/ui/confirm';
 
-import { FriendsService, GroupRidesService, RidesService, RoutesService } from '@core/api';
-import { map } from 'rxjs';
+import { RidesService, RoutesService } from '@core/api';
 import { RideList } from '../rides/ride-list';
 import { ElevationChart } from './elevation-chart';
 import { RouteMap } from './route-map';
@@ -52,35 +51,12 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent, saveR
           <h1 class="page-title basis-full break-words max-sm:text-3xl sm:flex-1 sm:basis-auto">{{ r.name }}</h1>
           @if (r.mine) {
             <a [routerLink]="['/ride', r.id]" class="btn-go">Ride this route</a>
-            <button type="button" class="btn-quiet" (click)="inviting.set(!inviting())" [attr.aria-expanded]="inviting()">Ride with friends</button>
             <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="busy()" (click)="remove(r.id, r.name)">Delete</button>
           } @else {
             <!-- A friend's route: riding it needs a copy of your own, where your rides are saved. -->
             <button type="button" class="btn-go disabled:opacity-60" [disabled]="busy()" (click)="copy(r.id)">Copy to my routes</button>
           }
         </div>
-
-        @if (inviting()) {
-          <form class="mt-4 rounded-2xl border border-line bg-surface p-4" (submit)="$event.preventDefault(); rideTogether(r.id)">
-            <h2 class="font-semibold">Who rides with you?</h2>
-            @if (friends.value(); as list) {
-              @if (list.length) {
-                <ul class="mt-2 flex flex-wrap gap-2">
-                  @for (f of list; track f.id) {
-                    <li>
-                      <label class="inline-flex min-h-11 items-center gap-2 rounded-full border border-line px-4 has-checked:border-go has-checked:text-go">
-                        <input type="checkbox" class="accent-(--color-go)" [checked]="invited().has(f.id)" (change)="toggleInvite(f.id)" />{{ f.displayName }}
-                      </label>
-                    </li>
-                  }
-                </ul>
-                <button type="submit" class="btn-go mt-3 disabled:opacity-60" [disabled]="!invited().size || busy()">Invite and open the ride</button>
-              } @else {
-                <p class="mt-1 text-ink-muted">No friends yet. <a routerLink="/friends" class="underline">Add one</a> first.</p>
-              }
-            }
-          </form>
-        }
 
         <ul class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 font-display text-xl font-semibold tabular-nums sm:mt-5 sm:gap-x-6 sm:gap-y-3 sm:text-2xl" aria-label="Route summary">
           <li class="rounded-md bg-ink px-2.5 py-0.5 font-sans text-sm font-semibold text-ground" title="Our rating, from distance and climbing">{{ rating() }}</li>
@@ -229,31 +205,6 @@ export class RouteDetail {
     }
     saveRouteSpeed(id, kmh);
     this.customSpeed.set({ id, kmh });
-  }
-
-  private readonly groupApi = inject(GroupRidesService);
-  private readonly friendsApi = inject(FriendsService);
-  protected readonly inviting = signal(false);
-  protected readonly friends = rxResource({
-    params: () => this.inviting() || undefined,
-    stream: () => this.friendsApi.listFriends().pipe(map((l) => l.filter((f) => f.status === 'friend'))),
-  });
-  protected readonly invited = signal(new Set<string>());
-
-  protected toggleInvite(id: string): void {
-    this.invited.update((s) => {
-      const next = new Set(s);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  }
-
-  protected rideTogether(routeId: string): void {
-    this.busy.set(true);
-    this.groupApi.createGroupRide({ routeId, friendIds: [...this.invited()] }).subscribe({
-      next: (g) => void this.router.navigate(['/ride', g.routeId], { queryParams: { group: g.id } }),
-      error: () => this.busy.set(false),
-    });
   }
 
   protected copy(id: string): void {
