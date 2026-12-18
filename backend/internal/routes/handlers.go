@@ -86,7 +86,7 @@ func (s *Store) ImportRoute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-// GetRoute answers one of the rider's routes with its track.
+// GetRoute answers one of the rider's routes, or a friend's, with its track.
 //
 //	@Id			GetRoute
 //	@Summary	Get a route with its track
@@ -110,6 +110,36 @@ func (s *Store) GetRoute(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	case err != nil:
 		zap.L().Error("routes.Get", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+	default:
+		writeJSON(w, v)
+	}
+}
+
+// CopyRoute gives the rider their own copy of a friend's route, to ride it.
+//
+//	@Id			CopyRoute
+//	@Summary	Copy a friend's route to my routes
+//	@Tags		Routes
+//	@Security	Bearer
+//	@Produce	json
+//	@Param		id	path	string	true	"Route id"
+//	@Success	200	{object}	Summary
+//	@Failure	404	"No such route among friends"
+//	@Router		/api/v1/routes/{id}/copy [post]
+func (s *Store) CopyRoute(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	userID, _ := auth.UserID(r.Context())
+	v, err := s.Copy(r.Context(), userID, id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		w.WriteHeader(http.StatusNotFound)
+	case err != nil:
+		zap.L().Error("routes.Copy", zap.Error(err))
 		w.WriteHeader(http.StatusInternalServerError)
 	default:
 		writeJSON(w, v)

@@ -30,6 +30,10 @@ export interface RoutesRoute {
      */
     maxGrade: number;
     minElevationM: number;
+    /**
+     * Mine is false for a friend\'s route: it can be looked at and copied, not ridden or deleted.
+     */
+    mine: boolean;
     name: string;
     points: Array<RoutesPoint>;
     /**
