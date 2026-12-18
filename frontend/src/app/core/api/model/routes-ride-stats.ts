@@ -7,11 +7,10 @@
  * https://openapi-generator.tech
  * Do not edit the class manually.
  */
-
-import { RoutesTotals } from './routes-totals';
-import { RoutesRouteTotals } from './routes-route-totals';
 import { RoutesBests } from './routes-bests';
 import { RoutesPeriodTotals } from './routes-period-totals';
+import { RoutesTotals } from './routes-totals';
+import { RoutesRouteTotals } from './routes-route-totals';
 
 
 export interface RoutesRideStats { 
@@ -23,3 +22,4 @@ export interface RoutesRideStats {
      */
     series: Array<RoutesPeriodTotals>;
 }
+

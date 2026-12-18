@@ -7,6 +7,7 @@ import (
 
 	"github.com/Zapharaos/bicyclette/backend/internal/admin"
 	"github.com/Zapharaos/bicyclette/backend/internal/auth"
+	"github.com/Zapharaos/bicyclette/backend/internal/friends"
 	"github.com/Zapharaos/bicyclette/backend/internal/handlers"
 	"github.com/Zapharaos/bicyclette/backend/internal/routes"
 	"github.com/Zapharaos/bicyclette/backend/internal/users"
@@ -22,7 +23,7 @@ type Router struct {
 	Router *chi.Mux
 }
 
-func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store) *Router {
+func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, fr *friends.Store) *Router {
 	r := chi.NewRouter()
 
 	// A good base middleware stack
@@ -76,6 +77,12 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store) *
 			r.Post("/auth/{provider}/link", a.Link)
 			r.Delete("/user/identities/{provider}", a.Unlink)
 			r.Put("/user/password", a.ChangePassword)
+
+			r.Get("/user/pending", fr.GetPending)
+			r.Get("/friends", fr.ListFriends)
+			r.Post("/friends", fr.RequestFriend)
+			r.Post("/friends/{id}/accept", fr.AcceptFriend)
+			r.Delete("/friends/{id}", fr.RemoveFriend)
 
 			r.Get("/routes", rts.ListRoutes)
 			r.Post("/routes", rts.ImportRoute)

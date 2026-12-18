@@ -7,7 +7,6 @@
  * https://openapi-generator.tech
  * Do not edit the class manually.
  */
-
 import { RoutesRide } from './routes-ride';
 
 
@@ -17,3 +16,4 @@ export interface RoutesBests {
     longest?: RoutesRide;
     mostElevation?: RoutesRide;
 }
+

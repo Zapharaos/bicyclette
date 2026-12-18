@@ -10,13 +10,17 @@
 
 
 export interface RoutesPeriodTotals { 
+    /**
+     * Completed counts the rides that reached the route\'s finish.
+     */
     completed: number;
     distanceM: number;
     durationS: number;
     elevationGainM: number;
     rides: number;
     /**
-     * Start is the first day of the period, YYYY-MM-DD in the rider's time zone.
+     * Start is the first day of the period, YYYY-MM-DD in the rider\'s time zone.
      */
     start: string;
 }
+

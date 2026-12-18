@@ -19,3 +19,4 @@ export interface RoutesRouteTotals {
     routeId?: string;
     routeName: string;
 }
+
