@@ -67,7 +67,7 @@ import { FriendRides } from './friend-rides';
               }
             </dl>
           }
-          <app-ride-list class="mt-6 block" [rides]="list" [openExport]="export()" />
+          <app-ride-list class="mt-6 block" [rides]="list" [openExport]="export()" (deleted)="rides.reload()" />
         }
       }
     </main>

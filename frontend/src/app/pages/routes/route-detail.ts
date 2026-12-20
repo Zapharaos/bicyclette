@@ -137,7 +137,7 @@ import { BANDS, difficulty, gradeBands, hoursMinutes, km, metres, percent, saveR
         <section class="mt-8" aria-labelledby="history-title">
           <h2 id="history-title" class="section-title">Your rides here</h2>
           @if (rides.value(); as list) {
-            <app-ride-list class="mt-3 block" [rides]="list" [showRoute]="false" />
+            <app-ride-list class="mt-3 block" [rides]="list" [showRoute]="false" (deleted)="rides.reload()" />
           }
         </section>
       }

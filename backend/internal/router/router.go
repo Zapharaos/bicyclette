@@ -106,6 +106,7 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 			r.Get("/rides/stats", rts.GetRideStats)
 			r.Get("/rides/friends", rts.ListFriendRides)
 			r.Post("/rides", rts.SaveRide)
+			r.Delete("/rides/{id}", rts.DeleteRide)
 			r.Post("/rides/steps/tcx", routes.ExportStep)
 			r.Post("/rides/steps/strava", routes.UploadStepToStrava(a))
 			r.Get("/rides/{id}/tcx", rts.ExportRide)

@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { rxResource } from '@angular/core/rxjs-interop';
-import { LucideArrowUpRight, LucideFlag, LucideFlagOff, LucideGauge, LucideHeartPulse, LucideMerge, LucideMoveHorizontal, LucideRefreshCw, LucideTimer, LucideX, LucideZap } from '@lucide/angular';
+import { LucideArrowUpRight, LucideFlag, LucideFlagOff, LucideGauge, LucideHeartPulse, LucideMerge, LucideMoveHorizontal, LucideRefreshCw, LucideTimer, LucideTrash2, LucideX, LucideZap } from '@lucide/angular';
+import { ask } from '@core/ui/confirm';
 
 import { RidesService, RoutesRide, RoutesService, RoutesStep } from '@core/api';
 import { RouteMap } from '../routes/route-map';
@@ -12,7 +13,7 @@ import { DIALOG_CLASS, ExportPanel } from './ride-export';
 @Component({
   selector: 'app-ride-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, ExportPanel, RouteMap, LucideX, LucideMerge, LucideFlag, LucideFlagOff, LucideTimer, LucideMoveHorizontal, LucideGauge, LucideArrowUpRight, LucideZap, LucideHeartPulse, LucideRefreshCw],
+  imports: [DatePipe, ExportPanel, RouteMap, LucideX, LucideMerge, LucideFlag, LucideFlagOff, LucideTimer, LucideMoveHorizontal, LucideGauge, LucideArrowUpRight, LucideZap, LucideHeartPulse, LucideRefreshCw, LucideTrash2],
   template: `
     <dialog #dialog [class]="dialogClass" closedby="any" (close)="closed.emit()" aria-labelledby="ride-dialog-title">
       @if (ride(); as r) {
@@ -88,6 +89,13 @@ import { DIALOG_CLASS, ExportPanel } from './ride-export';
               <p class="text-sm text-ink-muted">This ride was recorded before rides kept their data second by second, so it cannot be exported.</p>
             }
           </section>
+
+          <div class="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+            @if (deleteProblem()) { <p class="min-w-0 flex-1 text-sm text-stop" role="alert">{{ deleteProblem() }}</p> }
+            <button type="button" class="merge ml-auto hover:!text-stop" [disabled]="deleting()" (click)="remove()">
+              <svg lucideTrash2 class="size-4" aria-hidden="true"></svg>{{ deleting() ? 'Deleting…' : 'Delete ride' }}
+            </button>
+          </div>
         </div>
       }
     </dialog>
@@ -113,6 +121,8 @@ export class RideDialog {
   /** The ride to show; null closes the dialog. */
   readonly ride = input<RoutesRide | null>(null);
   readonly closed = output<void>();
+  /** The ride was deleted: the list should drop it. */
+  readonly deleted = output<string>();
 
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   protected readonly panel = viewChild<ExportPanel>('exportRef');
@@ -120,6 +130,8 @@ export class RideDialog {
   protected readonly steps = signal<RoutesStep[]>([]);
   protected readonly merging = signal(false);
   protected readonly problem = signal<string | null>(null);
+  protected readonly deleting = signal(false);
+  protected readonly deleteProblem = signal<string | null>(null);
   protected readonly km = km;
   protected readonly duration = shortDuration;
 
@@ -138,6 +150,7 @@ export class RideDialog {
       const d = this.dialog().nativeElement;
       this.steps.set([]);
       this.problem.set(null);
+      this.deleteProblem.set(null);
       if (!r) {
         if (d.open) d.close();
         return;
@@ -149,6 +162,24 @@ export class RideDialog {
 
   protected close(): void {
     this.dialog().nativeElement.close();
+  }
+
+  protected async remove(): Promise<void> {
+    const r = this.ride()!;
+    if (!(await ask(`Delete this ride on ${r.routeName}? It cannot be undone.`, 'Delete', 'Keep', true))) return;
+    this.deleting.set(true);
+    this.deleteProblem.set(null);
+    this.api.deleteRide(r.id).subscribe({
+      next: () => {
+        this.deleting.set(false);
+        this.deleted.emit(r.id);
+        this.close();
+      },
+      error: () => {
+        this.deleting.set(false);
+        this.deleteProblem.set('The ride could not be deleted. Try again in a moment.');
+      },
+    });
   }
 
   protected merge(n: number): void {
