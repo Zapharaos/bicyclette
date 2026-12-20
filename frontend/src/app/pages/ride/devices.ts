@@ -56,7 +56,12 @@ export class Devices {
     try {
       await this.sensors.connect(kind);
     } catch (e) {
-      const name = (e as Error).name;
+      const { name, message } = e as Error;
+      // Chrome uses NotFoundError both for a closed picker and for Bluetooth off or missing on the computer.
+      if (name === 'NotFoundError' && /adapter/i.test(message)) {
+        this.error.set('Bluetooth is off or missing on this device. Turn it on in your system settings and try again.');
+        return;
+      }
       if (name === 'NotFoundError') return; // the rider closed the picker
       if (name === 'NotAllowedError' || name === 'SecurityError') {
         this.error.set('The browser blocks Bluetooth for this site. Click the icon left of the address, allow Bluetooth (or reset permissions), reload and try again.');

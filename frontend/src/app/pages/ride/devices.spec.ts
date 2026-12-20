@@ -48,6 +48,13 @@ describe('Devices', () => {
     expect(el.querySelector('[role=alert]')?.textContent).toContain('allow Bluetooth');
   });
 
+  it('says to turn Bluetooth on when the computer has it off', async () => {
+    const { fixture, el } = render(() => Promise.reject(new DOMException('Bluetooth adapter not available.', 'NotFoundError')));
+    el.querySelector('button')!.click();
+    await fixture.whenStable();
+    expect(el.querySelector('[role=alert]')?.textContent).toContain('Turn it on');
+  });
+
   it('points to Chrome or Edge when the browser has no Bluetooth', () => {
     Object.assign(TestBed.inject(Sensors), { available: false });
     const fixture = TestBed.createComponent(Devices);
