@@ -2,7 +2,11 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"regexp"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/admin"
 	"github.com/Zapharaos/bicyclette/backend/internal/auth"
@@ -66,5 +70,55 @@ func GetMe(store users.Store, adm *admin.Store) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(Me{User: u, Identities: ids, Permissions: perms})
+	}
+}
+
+var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,32}$`)
+
+// maxAvatarURL fits a 256 px picture as a data URL, which the app makes before sending.
+const maxAvatarURL = 200 << 10
+
+// validProfile trims the names and refuses what the settings screen cannot send.
+func validProfile(p *users.Profile) bool {
+	p.Username, p.FirstName, p.LastName = strings.TrimSpace(p.Username), strings.TrimSpace(p.FirstName), strings.TrimSpace(p.LastName)
+	a := p.AvatarURL
+	avatarOK := a == "" || len(a) <= maxAvatarURL && (strings.HasPrefix(a, "https://") ||
+		strings.HasPrefix(a, "data:image/png;base64,") || strings.HasPrefix(a, "data:image/jpeg;base64,") || strings.HasPrefix(a, "data:image/webp;base64,"))
+	return avatarOK && (p.Username == "" || usernamePattern.MatchString(p.Username)) &&
+		utf8.RuneCountInString(p.FirstName) <= 100 && utf8.RuneCountInString(p.LastName) <= 100
+}
+
+// UpdateMe saves the signed-in rider's username, names and picture.
+//
+//	@Id			UpdateMe
+//	@Summary	Edit my profile
+//	@Tags		User
+//	@Accept		json
+//	@Produce	json
+//	@Security	Bearer
+//	@Param		profile	body	users.Profile	true	"The profile"
+//	@Success	200	{object}	users.User
+//	@Failure	400	"Invalid profile"
+//	@Failure	409	"Username taken"
+//	@Router		/api/v1/user/me [put]
+func UpdateMe(store users.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var p users.Profile
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAvatarURL+4096)).Decode(&p); err != nil || !validProfile(&p) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		id, _ := auth.UserID(r.Context())
+		u, err := store.UpdateProfile(r.Context(), id, p)
+		switch {
+		case errors.Is(err, users.ErrUsernameTaken):
+			w.WriteHeader(http.StatusConflict)
+		case err != nil:
+			zap.L().Error("UpdateMe", zap.Error(err))
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(u)
+		}
 	}
 }

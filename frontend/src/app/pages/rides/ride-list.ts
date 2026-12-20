@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal } from '@angular/core';
 import { LucideArrowDown, LucideArrowUp, LucideArrowUpDown, LucideChevronRight, LucideFlag, LucideFlagOff } from '@lucide/angular';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -85,7 +85,7 @@ const COLUMNS: { key: SortKey; label: string; right?: boolean }[] = [
         </table>
       </div>
     }
-    <app-ride-dialog [ride]="selected()" (closed)="selected.set(null)" />
+    <app-ride-dialog [ride]="selected()" (closed)="selected.set(null)" (deleted)="deleted.emit($event)" />
   `,
   styles: `
     .sort {
@@ -106,6 +106,8 @@ const COLUMNS: { key: SortKey; label: string; right?: boolean }[] = [
 export class RideList {
   readonly rides = input.required<RoutesRide[]>();
   readonly showRoute = input(true);
+  /** A ride was deleted from its dialog. */
+  readonly deleted = output<string>();
   /** Opens this ride, right after it was saved. */
   readonly openExport = input<string>();
 

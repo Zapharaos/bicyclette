@@ -43,3 +43,5 @@ export * from './routes-strava-upload';
 export * from './routes-summary';
 export * from './routes-totals';
 export * from './users-identity';
+export * from './users-profile';
+export * from './users-user';

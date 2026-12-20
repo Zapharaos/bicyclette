@@ -15,12 +15,14 @@ export interface HandlersMe {
     createdAt: string;
     displayName: string;
     email?: string;
+    firstName: string;
     /**
      * HasPassword: the account can sign in with username and password.
      */
     hasPassword: boolean;
     id: string;
     identities: Array<UsersIdentity>;
+    lastName: string;
     permissions: Array<string>;
     username?: string;
 }

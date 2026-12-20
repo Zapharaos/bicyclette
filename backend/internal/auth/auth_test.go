@@ -156,6 +156,15 @@ func (m *memStore) PasswordHash(_ context.Context, id uuid.UUID) ([]byte, error)
 	return m.passwords[id], nil
 }
 
+func (m *memStore) UpdateProfile(_ context.Context, id uuid.UUID, p users.Profile) (users.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u := m.users[id]
+	u.FirstName, u.LastName, u.AvatarURL = p.FirstName, p.LastName, p.AvatarURL
+	m.users[id] = u
+	return u, nil
+}
+
 func (m *memStore) SetPassword(_ context.Context, id uuid.UUID, hash []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

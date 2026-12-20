@@ -3,6 +3,7 @@ package users
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +16,8 @@ type User struct {
 	AvatarURL   string    `db:"avatar_url" json:"avatarUrl" validate:"required"`
 	Email       *string   `db:"email" json:"email"`
 	Username    *string   `db:"username" json:"username"`
+	FirstName   string    `db:"first_name" json:"firstName" validate:"required"`
+	LastName    string    `db:"last_name" json:"lastName" validate:"required"`
 	// HasPassword: the account can sign in with username and password.
 	HasPassword bool      `db:"has_password" json:"hasPassword" validate:"required"`
 	CreatedAt   time.Time `db:"created_at" json:"createdAt" validate:"required"`
@@ -32,6 +35,18 @@ type Identity struct {
 	Scope          string     `db:"scope" json:"-"`
 	CreatedAt      time.Time  `db:"created_at" json:"linkedAt" validate:"required"`
 }
+
+// Profile is what a rider edits about themself.
+type Profile struct {
+	Username  string `json:"username" validate:"required"`
+	FirstName string `json:"firstName" validate:"required"`
+	LastName  string `json:"lastName" validate:"required"`
+	// AvatarURL is an https:// link or a data:image/ URL, "" for none.
+	AvatarURL string `json:"avatarUrl" validate:"required"`
+}
+
+// ErrUsernameTaken: another rider already has this username.
+var ErrUsernameTaken = errors.New("username taken")
 
 // Store persists users and identities.
 type Store interface {
@@ -57,6 +72,9 @@ type Store interface {
 	FindByUsername(ctx context.Context, username string) (User, []byte, bool, error)
 	// PasswordHash returns the user's password hash, nil when the account has no password.
 	PasswordHash(ctx context.Context, id uuid.UUID) ([]byte, error)
+	// UpdateProfile saves the rider's own names and picture and answers the updated user.
+	// An empty username keeps the current one; ErrUsernameTaken when another rider has it.
+	UpdateProfile(ctx context.Context, id uuid.UUID, p Profile) (User, error)
 	// SetPassword stores a new password hash.
 	SetPassword(ctx context.Context, id uuid.UUID, hash []byte) error
 	// RevokeToken refuses the JWT with this id from now until it expires.

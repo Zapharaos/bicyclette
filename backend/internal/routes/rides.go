@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/auth"
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -173,6 +174,46 @@ func (s *Store) SaveRide(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, v)
 	}
+}
+
+// DeleteRide removes one of the rider's rides.
+//
+//	@Id			DeleteRide
+//	@Summary	Delete a ride
+//	@Tags		Rides
+//	@Security	Bearer
+//	@Param		id	path	string	true	"Ride id"
+//	@Success	204
+//	@Failure	404	"No such ride"
+//	@Router		/api/v1/rides/{id} [delete]
+func (s *Store) DeleteRide(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	userID, _ := auth.UserID(r.Context())
+	switch err := s.RemoveRide(r.Context(), userID, id); {
+	case errors.Is(err, sql.ErrNoRows):
+		w.WriteHeader(http.StatusNotFound)
+	case err != nil:
+		zap.L().Error("routes.DeleteRide", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// RemoveRide deletes the rider's ride; sql.ErrNoRows when they have no such ride.
+func (s *Store) RemoveRide(ctx context.Context, userID, id uuid.UUID) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM rides WHERE id = $1 AND user_id = $2`, id, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 // createRide answers sql.ErrNoRows when the rider has no such route.

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { LucideBike, LucideChevronRight, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideShieldCheck, LucideUserRound, LucideWeight, LucideZap } from '@lucide/angular';
 import { finalize } from 'rxjs';
@@ -21,7 +22,7 @@ const LINK_ERRORS: Record<string, string> = {
 @Component({
   selector: 'app-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink, LucideBike, LucideChevronRight, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideShieldCheck, LucideUserRound, LucideWeight, LucideZap],
+  imports: [DatePipe, FormsModule, RouterLink, LucideBike, LucideChevronRight, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideShieldCheck, LucideUserRound, LucideWeight, LucideZap],
   templateUrl: './settings.html',
 })
 export class Settings {
@@ -73,6 +74,64 @@ export class Settings {
     }
     this.profile.update((p) => ({ ...p, [key]: v }));
     saveProfile(this.profile());
+  }
+
+  /** The profile form, filled from the account once it loads. */
+  protected readonly form = linkedSignal(() => {
+    const u = this.user.value();
+    return { username: u?.username ?? '', firstName: u?.firstName ?? '', lastName: u?.lastName ?? '', avatarUrl: u?.avatarUrl ?? '' };
+  });
+  protected readonly saving = signal(false);
+  protected readonly profileMessage = signal<{ ok: boolean; text: string } | null>(null);
+
+  protected edit(key: 'username' | 'firstName' | 'lastName', value: string): void {
+    this.form.update((f) => ({ ...f, [key]: value }));
+  }
+
+  /** Shrinks the picked image to 256 px so it can be stored with the account. */
+  protected pickPicture(field: HTMLInputElement): void {
+    const file = field.files?.[0];
+    field.value = '';
+    if (!file) return;
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale = Math.min(1, 256 / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      this.form.update((f) => ({ ...f, avatarUrl: canvas.toDataURL('image/jpeg', 0.85) }));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      this.profileMessage.set({ ok: false, text: 'That file is not a picture we can read.' });
+    };
+    img.src = url;
+  }
+
+  protected removePicture(): void {
+    this.form.update((f) => ({ ...f, avatarUrl: '' }));
+  }
+
+  protected saveProfile(): void {
+    this.saving.set(true);
+    this.profileMessage.set(null);
+    this.users
+      .updateMe(this.form())
+      .pipe(finalize(() => this.saving.set(false)))
+      .subscribe({
+        next: () => {
+          this.profileMessage.set({ ok: true, text: 'Profile saved.' });
+          this.user.reload();
+        },
+        error: (e: { status?: number }) =>
+          this.profileMessage.set({
+            ok: false,
+            text: e.status === 409 ? 'That username is taken.' : e.status === 400 ? 'Usernames are 3 to 32 letters, digits, dots, dashes or underscores; names up to 100 characters.' : 'Saving failed. Try again in a moment.',
+          }),
+      });
   }
 
   protected readonly signingOut = signal(false);

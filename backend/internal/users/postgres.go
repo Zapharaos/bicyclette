@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 )
 
 // Postgres is the Postgres implementation of Store.
@@ -20,7 +21,7 @@ func NewPostgres(db *sqlx.DB) *Postgres {
 	return &Postgres{db: db}
 }
 
-const userColumns = `u.id, u.display_name, u.avatar_url, u.email, u.username,
+const userColumns = `u.id, u.display_name, u.avatar_url, u.email, u.username, u.first_name, u.last_name,
 	u.password_hash IS NOT NULL AS has_password, u.created_at`
 
 const insertIdentity = `INSERT INTO auth_identities
@@ -134,6 +135,21 @@ func (p *Postgres) FindByUsername(ctx context.Context, username string) (User, [
 		return User{}, nil, false, nil
 	}
 	return row.User, row.Hash, err == nil, err
+}
+
+func (p *Postgres) UpdateProfile(ctx context.Context, id uuid.UUID, pr Profile) (User, error) {
+	// The shown name follows the real name when given, else the username, else stays.
+	u, _, err := p.one(ctx, `WITH up AS (UPDATE users SET
+		username = COALESCE(NULLIF($2::text, ''), username),
+		first_name = $3::text, last_name = $4::text, avatar_url = $5,
+		display_name = COALESCE(NULLIF(TRIM($3 || ' ' || $4), ''), NULLIF($2, ''), display_name)
+		WHERE id = $1 RETURNING *)
+		SELECT `+userColumns+` FROM up u`, id, pr.Username, pr.FirstName, pr.LastName, pr.AvatarURL)
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) && pqErr.Code == "23505" {
+		return User{}, ErrUsernameTaken
+	}
+	return u, err
 }
 
 func (p *Postgres) PasswordHash(ctx context.Context, id uuid.UUID) ([]byte, error) {
