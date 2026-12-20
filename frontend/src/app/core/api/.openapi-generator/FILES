@@ -61,6 +61,8 @@ model/routes-strava-upload.ts
 model/routes-summary.ts
 model/routes-totals.ts
 model/users-identity.ts
+model/users-profile.ts
+model/users-user.ts
 param.ts
 provide-api.ts
 query.params.ts

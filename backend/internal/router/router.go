@@ -77,6 +77,7 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 		r.Group(func(r chi.Router) {
 			r.Use(a.Middleware)
 			r.Get("/user/me", handlers.GetMe(store, adm))
+			r.Put("/user/me", handlers.UpdateMe(store))
 			r.Post("/auth/sign-out", a.SignOut)
 			r.Post("/auth/{provider}/link", a.Link)
 			r.Delete("/user/identities/{provider}", a.Unlink)

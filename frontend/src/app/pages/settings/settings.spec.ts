@@ -75,3 +75,33 @@ describe('Settings sign-in methods', () => {
     expect(http.expectOne('/api/v1/user/identities/strava').request.method).toBe('DELETE');
   });
 });
+
+describe('Settings profile', () => {
+  it('saves the username, names and picture', async () => {
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      imports: [Settings],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }],
+    });
+    TestBed.inject(Session).start('jwt-1');
+    const fixture = TestBed.createComponent(Settings);
+    TestBed.tick();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/v1/auth/config').flush({ signIn: [], linkable: [] });
+    const me = { id: 'u1', displayName: 'Ana', avatarUrl: '', firstName: '', lastName: '', createdAt: '', identities: [], permissions: [] };
+    http.expectOne('/api/v1/user/me').flush(me);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const first = el.querySelector<HTMLInputElement>('input[name="firstName"]')!;
+    first.value = 'Ana';
+    first.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    const req = http.expectOne((r) => r.url === '/api/v1/user/me' && r.method === 'PUT');
+    expect(req.request.body).toEqual({ username: '', firstName: 'Ana', lastName: '', avatarUrl: '' });
+    req.flush(me);
+    TestBed.tick();
+    http.expectOne('/api/v1/user/me').flush({ ...me, firstName: 'Ana' });
+    await fixture.whenStable();
+    expect(el.textContent).toContain('Profile saved.');
+  });
+});
