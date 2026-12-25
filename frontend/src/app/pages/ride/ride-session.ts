@@ -14,7 +14,7 @@ import { GEARS, HR_ZONES, loadGhostChoice, loadProfile, loadRideInProgress, save
 import { RoadView, positionAt } from './road-view';
 import { RideExport, StepExport } from '../rides/ride-export';
 import { DatePipe, formatDate } from '@angular/common';
-import { Sensors } from './trainer';
+import { SensorKind, Sensors } from './trainer';
 import { SensorStatus } from './devices';
 import { GHOST_COLOR, RIVAL_COLORS, Rival, ghostDistance } from './rivals';
 
@@ -22,6 +22,12 @@ import { GHOST_COLOR, RIVAL_COLORS, Rival, ghostDistance } from './rivals';
 const TICK_MS = 250;
 /** Samples go to storage this often, not every tick: a long ride's list is large. */
 const SAVE_SAMPLES_MS = 10_000;
+
+const LOST: Record<SensorKind, string> = {
+  trainer: 'The trainer dropped out and could not reconnect. Wake it up and connect it again.',
+  hr: 'The heart-rate strap dropped out and could not reconnect.',
+  cadence: 'The cadence sensor dropped out and could not reconnect.',
+};
 
 @Component({
   selector: 'app-ride-session',
@@ -457,8 +463,8 @@ export class RideSession {
     const i = this.index();
     return r && i !== null ? gradeAt(r.points, i) : 0;
   });
-  /** The trainer's cadence, or a steady 85 when riding without one. */
-  protected readonly legCadence = computed(() => (this.running() ? this.cadence() || (this.speed() > 0.5 ? 85 : 0) : 0));
+  /** The measured cadence, or a steady 85 when nothing measures it; a paired sensor's 0 means coasting. */
+  protected readonly legCadence = computed(() => (this.running() ? this.cadence() || (this.speed() > 0.5 && this.sensors.state.cadence() !== 'on' ? 85 : 0) : 0));
   protected readonly avgSpeed = computed(() => (this.elapsed() > 0 ? (this.distance() / this.elapsed()) * 3.6 : 0));
 
   protected readonly powerZones = POWER_ZONES;
@@ -508,7 +514,7 @@ export class RideSession {
     });
     effect(() => {
       const lost = this.sensors.lost();
-      if (lost) this.problem.set(lost === 'trainer' ? 'The trainer dropped out and could not reconnect. Wake it up and connect it again.' : 'The heart-rate strap dropped out and could not reconnect.');
+      if (lost) this.problem.set(LOST[lost]);
     });
     effect(() => root.toggleAttribute('data-focus', this.focus()));
     inject(DestroyRef).onDestroy(() => root.removeAttribute('data-focus'));

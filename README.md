@@ -5,7 +5,7 @@
 [![Frontend CI](https://github.com/Zapharaos/bicyclette/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/Zapharaos/bicyclette/actions/workflows/frontend.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Ride real roads on your home trainer, alone or with friends. Bicyclette connects to a smart trainer and a heart-rate source over Bluetooth, plays a route you imported as GPX with the trainer following its slope, lets you race a friend's ghost or ride together live, and sends the ride to Strava when you are done.
+Ride real roads on your home trainer, alone or with friends. Bicyclette connects to a smart trainer, a heart-rate source and a cadence sensor over Bluetooth, plays a route you imported as GPX with the trainer following its slope, lets you race a friend's ghost or ride together live, and sends the ride to Strava when you are done.
 
 ![A route in Bicyclette: Mont Ventoux from Bédoin on a map, with its distance, climbing and estimated time](frontend/public/landing/route.png)
 
