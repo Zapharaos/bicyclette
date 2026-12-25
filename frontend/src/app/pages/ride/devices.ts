@@ -1,17 +1,23 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { LucideBluetooth, LucideHeartPulse } from '@lucide/angular';
+import { LucideBluetooth, LucideHeartPulse, LucideRefreshCw } from '@lucide/angular';
 
 import { SensorKind, SensorState, Sensors } from './trainer';
 
 const dot = (s: SensorState) => (s === 'on' ? 'bg-go' : s === 'connecting' ? 'animate-pulse bg-ink-muted' : 'border-2 border-line');
 
-/** Trainer and heart-rate rows: pair, see the status and a live reading to check it works. */
+const FAILED: Record<SensorKind, string> = {
+  trainer: 'The trainer could not be connected. Wake it up and try again.',
+  hr: 'The heart-rate strap could not be connected. Wear it or turn on broadcasting, then try again.',
+  cadence: 'The cadence sensor could not be connected. Turn the pedals to wake it up, then try again.',
+};
+
+/** Trainer, heart-rate and cadence rows: pair, see the status and a live reading to check it works. */
 @Component({
   selector: 'app-devices',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (!sensors.available) {
-      <p class="py-3 text-ink-muted">This browser cannot use Bluetooth: Firefox, Safari and every browser on iPhone or iPad lack it. Open Bicyclette in Chrome or Edge on a computer or Android to pair your trainer and heart-rate strap.</p>
+      <p class="py-3 text-ink-muted">This browser cannot use Bluetooth: Firefox, Safari and every browser on iPhone or iPad lack it. Open Bicyclette in Chrome or Edge on a computer or Android to pair your trainer, heart-rate strap and cadence sensor.</p>
     } @else {
       <ul class="divide-y divide-line">
         @for (row of rows; track row.kind) {
@@ -49,6 +55,7 @@ export class Devices {
   protected readonly rows: { kind: SensorKind; label: string }[] = [
     { kind: 'trainer', label: 'Trainer' },
     { kind: 'hr', label: 'Heart rate' },
+    { kind: 'cadence', label: 'Cadence' },
   ];
 
   protected async connect(kind: SensorKind): Promise<void> {
@@ -67,27 +74,30 @@ export class Devices {
         this.error.set('The browser blocks Bluetooth for this site. Click the icon left of the address, allow Bluetooth (or reset permissions), reload and try again.');
         return;
       }
-      this.error.set(kind === 'trainer' ? 'The trainer could not be connected. Wake it up and try again.' : 'The heart-rate strap could not be connected. Wear it or turn on broadcasting, then try again.');
+      this.error.set(FAILED[kind]);
     }
   }
 
   protected reading(kind: SensorKind): string {
     const s = this.sensors;
-    return kind === 'hr' ? `${s.heartRate() || '–'} bpm` : `${s.power()} W · ${Math.round(s.cadence())} rpm`;
+    if (kind === 'hr') return `${s.heartRate() || '–'} bpm`;
+    const rpm = `${Math.round(s.cadence()) || '–'} rpm`;
+    if (kind === 'cadence') return rpm;
+    return s.state.cadence() === 'on' ? `${s.power()} W` : `${s.power()} W · ${rpm}`;
   }
 }
 
 /** In-ride indicator: one light per device; a tap opens the Devices panel over the ride. */
 @Component({
   selector: 'app-sensor-status',
-  imports: [Devices, LucideBluetooth, LucideHeartPulse],
+  imports: [Devices, LucideBluetooth, LucideHeartPulse, LucideRefreshCw],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <button type="button" class="inline-flex min-h-11 items-center gap-3 rounded-full border border-line px-3.5 text-ink-muted transition-colors hover:border-ink hover:text-ink" (click)="panel.showModal()">
       @for (d of lights; track d.kind) {
         @let state = sensors.state[d.kind]();
         <span class="inline-flex items-center gap-1.5" [class.text-go]="state === 'on'">
-          @if (d.kind === 'trainer') { <svg lucideBluetooth class="size-5" aria-hidden="true"></svg> } @else { <svg lucideHeartPulse class="size-5" aria-hidden="true"></svg> }
+          @if (d.kind === 'trainer') { <svg lucideBluetooth class="size-5" aria-hidden="true"></svg> } @else if (d.kind === 'hr') { <svg lucideHeartPulse class="size-5" aria-hidden="true"></svg> } @else { <svg lucideRefreshCw class="size-5" aria-hidden="true"></svg> }
           <span class="size-2 rounded-full" [class]="dot(state)" aria-hidden="true"></span>
           <span class="sr-only">{{ d.label }}: {{ state === 'on' ? 'connected' : state === 'connecting' ? 'connecting' : 'not connected' }}</span>
         </span>
@@ -108,5 +118,6 @@ export class SensorStatus {
   protected readonly lights = [
     { kind: 'trainer', label: 'Trainer' },
     { kind: 'hr', label: 'Heart rate' },
+    { kind: 'cadence', label: 'Cadence' },
   ] as const;
 }

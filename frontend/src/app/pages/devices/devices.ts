@@ -9,7 +9,7 @@ import { Devices } from '../ride/devices';
   template: `
     <main class="page">
       <h1 class="page-title">Devices</h1>
-      <p class="page-lede">Pair your smart trainer and heart-rate strap before you ride. They stay paired while Bicyclette is open, and reconnect by themselves if the signal drops.</p>
+      <p class="page-lede">Pair your smart trainer, heart-rate strap and cadence sensor before you ride. They stay paired while Bicyclette is open, and reconnect by themselves if the signal drops.</p>
 
       <section class="mt-8 rounded-2xl border border-line bg-surface px-4 py-1 sm:px-6" aria-label="Devices">
         <app-devices />

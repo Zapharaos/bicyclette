@@ -26,6 +26,14 @@ describe('Devices', () => {
     expect(el.textContent).toContain('HRM-Pro');
     expect(el.textContent).toContain('128 bpm');
     expect(el.textContent).toContain('210 W · 88 rpm');
+    sensors.cadence.set(0);
+    await fixture.whenStable();
+    expect(el.textContent).toContain('210 W · – rpm');
+    sensors.state.cadence.set('on');
+    sensors.cadence.set(91);
+    await fixture.whenStable();
+    expect(el.textContent).toContain('91 rpm');
+    expect(el.textContent).not.toContain('210 W ·');
   });
 
   it('stays quiet when the picker is closed, explains a real failure', async () => {
@@ -72,5 +80,6 @@ describe('Devices', () => {
     const text = (fixture.nativeElement as HTMLElement).querySelector('button')!.textContent!;
     expect(text).toContain('Trainer: connected');
     expect(text).toContain('Heart rate: connecting');
+    expect(text).toContain('Cadence: not connected');
   });
 });

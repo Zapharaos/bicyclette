@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
 // Web Bluetooth: a smart trainer (FTMS: power, cadence, sim slope; or a plain Cycling Power trainer)
-// and a heart-rate strap. Shared app-wide so a device paired on the Ride page stays paired in the ride.
+// a heart-rate strap and a cadence sensor. Shared app-wide so a device paired on the Ride page stays paired in the ride.
 // Minimal typings: the DOM lib has none for Web Bluetooth and we use only these calls.
 interface GattCharacteristic extends EventTarget {
   value?: DataView;
@@ -27,9 +27,13 @@ const CYCLING_POWER = 0x1818;
 const POWER_MEASUREMENT = 0x2a63;
 const HEART_RATE = 0x180d;
 const HR_MEASUREMENT = 0x2a37;
+const SPEED_CADENCE = 0x1816;
+const CSC_MEASUREMENT = 0x2a5b;
 const uuid = (n: number) => `0000${n.toString(16)}-0000-1000-8000-00805f9b34fb`;
 /** Seconds between tries after a signal drop; then we give up. */
 const RETRY_S = [1, 2, 4, 8, 16];
+/** No pedal stroke for this long means the rider stopped: crank events only come with a turn. */
+const CRANK_IDLE_MS = 3000;
 
 export const bluetoothAvailable = () => typeof navigator !== 'undefined' && 'bluetooth' in navigator;
 const bluetooth = () => (navigator as unknown as { bluetooth: Bluetooth }).bluetooth;
@@ -82,6 +86,14 @@ export function parseCyclingPower(v: DataView): { power: number; crank?: CrankEv
   return { power, crank: { revs: v.getUint16(o, true), time: v.getUint16(o + 2, true) } };
 }
 
+/** CSC Measurement (CSCP 3.1): crank data, absent when a combined sensor is in speed mode. */
+export function parseSpeedCadence(v: DataView): CrankEvent | undefined {
+  const flags = v.getUint8(0);
+  if (!(flags & 0x2)) return undefined;
+  const o = flags & 0x1 ? 7 : 1; // wheel revolutions and event time come first
+  return { revs: v.getUint16(o, true), time: v.getUint16(o + 2, true) };
+}
+
 /** rpm between two crank events, across counter wrap; undefined when no new stroke came in. */
 export function cadenceBetween(a: CrankEvent, b: CrankEvent): number | undefined {
   const dt = (b.time - a.time) & 0xffff;
@@ -89,15 +101,22 @@ export function cadenceBetween(a: CrankEvent, b: CrankEvent): number | undefined
   return Math.round((((b.revs - a.revs) & 0xffff) * 60 * 1024) / dt);
 }
 
-export type SensorKind = 'trainer' | 'hr';
+export type SensorKind = 'trainer' | 'hr' | 'cadence';
 /** connecting covers both the first pairing and retries after a drop. */
 export type SensorState = 'off' | 'connecting' | 'on';
+
+const FALLBACK_NAME: Record<SensorKind, string> = { trainer: 'Trainer', hr: 'Heart rate', cadence: 'Cadence' };
+const PICKER: Record<SensorKind, Parameters<Bluetooth['requestDevice']>[0]> = {
+  trainer: { filters: [{ services: [FTMS] }, { services: [CYCLING_POWER] }], optionalServices: [FTMS, CYCLING_POWER] },
+  hr: { filters: [{ services: [HEART_RATE] }] },
+  cadence: { filters: [{ services: [SPEED_CADENCE] }] },
+};
 
 @Injectable({ providedIn: 'root' })
 export class Sensors {
   readonly available = bluetoothAvailable();
-  readonly state = { trainer: signal<SensorState>('off'), hr: signal<SensorState>('off') };
-  readonly name = { trainer: signal(''), hr: signal('') };
+  readonly state = { trainer: signal<SensorState>('off'), hr: signal<SensorState>('off'), cadence: signal<SensorState>('off') };
+  readonly name = { trainer: signal(''), hr: signal(''), cadence: signal('') };
   readonly power = signal(0);
   readonly cadence = signal(0);
   readonly heartRate = signal(0);
@@ -108,21 +127,19 @@ export class Sensors {
   private controlPoint?: GattCharacteristic;
   private writes = Promise.resolve();
   private grade?: number;
-  private crank?: CrankEvent;
+  private crank?: CrankEvent & { from: SensorKind };
+  /** Runs while pedalling; when it fires, cadence drops to 0. */
+  private crankIdle?: ReturnType<typeof setTimeout>;
 
   /** Opens the browser's device picker: call it from a click. Rejects with NotFoundError if the rider closes it. */
   async connect(kind: SensorKind): Promise<void> {
     this.lost.set(null);
     this.state[kind].set('connecting');
     try {
-      const device = await bluetooth().requestDevice(
-        kind === 'hr'
-          ? { filters: [{ services: [HEART_RATE] }] }
-          : { filters: [{ services: [FTMS] }, { services: [CYCLING_POWER] }], optionalServices: [FTMS, CYCLING_POWER] },
-      );
+      const device = await bluetooth().requestDevice(PICKER[kind]);
       await this.attach(kind, device);
       this.devices[kind] = device;
-      this.name[kind].set(device.name || (kind === 'hr' ? 'Heart rate' : 'Trainer'));
+      this.name[kind].set(device.name || FALLBACK_NAME[kind]);
       this.state[kind].set('on');
     } catch (e) {
       this.reset(kind);
@@ -164,9 +181,16 @@ export class Sensors {
       await listen(await service(HEART_RATE)!.getCharacteristic(HR_MEASUREMENT), (v) => this.heartRate.set(parseHeartRate(v)));
       return;
     }
+    if (kind === 'cadence') {
+      await listen(await service(SPEED_CADENCE)!.getCharacteristic(CSC_MEASUREMENT), (v) => {
+        const crank = parseSpeedCadence(v);
+        if (crank && this.state.cadence() === 'on') this.onCrank('cadence', crank);
+      });
+      this.zero('cadence'); // the sensor takes over: drop the trainer's last reading
+      return;
+    }
     const ftms = service(FTMS);
     if (!ftms) {
-      this.crank = undefined;
       await listen(await service(CYCLING_POWER)!.getCharacteristic(POWER_MEASUREMENT), (v) => this.onPower(v));
       return;
     }
@@ -202,7 +226,8 @@ export class Sensors {
 
   private onBikeData(d: BikeData): void {
     if (d.power !== undefined) this.power.set(Math.max(0, d.power));
-    if (d.cadence !== undefined) this.cadence.set(d.cadence);
+    // Same for cadence: a paired sensor wins over the trainer.
+    if (d.cadence !== undefined && this.state.cadence() !== 'on') this.cadence.set(d.cadence);
     // A strap paired to the trainer shows up here; a strap connected directly wins.
     if (d.heartRate && this.state.hr() === 'off') this.heartRate.set(d.heartRate);
   }
@@ -210,10 +235,24 @@ export class Sensors {
   private onPower(v: DataView): void {
     const { power, crank } = parseCyclingPower(v);
     this.power.set(Math.max(0, power));
-    if (!crank) return;
-    const rpm = this.crank && cadenceBetween(this.crank, crank);
-    if (rpm !== undefined) this.cadence.set(rpm);
-    this.crank = crank;
+    if (crank && this.state.cadence() !== 'on') this.onCrank('trainer', crank);
+  }
+
+  private onCrank(from: SensorKind, crank: CrankEvent): void {
+    const last = this.crank?.from === from ? this.crank : undefined;
+    const rpm = last && cadenceBetween(last, crank);
+    this.crank = { ...crank, from };
+    if (last && rpm === undefined) return; // no new stroke: let the idle timer run
+    // The first stroke after a stop spans the whole stop, so it only starts the count again.
+    if (rpm !== undefined && this.crankIdle !== undefined) this.cadence.set(rpm);
+    clearTimeout(this.crankIdle);
+    this.crankIdle = setTimeout(() => this.stopCrank(), CRANK_IDLE_MS);
+  }
+
+  private stopCrank(): void {
+    clearTimeout(this.crankIdle);
+    this.crankIdle = undefined;
+    this.cadence.set(0);
   }
 
   private reset(kind: SensorKind): void {
@@ -226,9 +265,9 @@ export class Sensors {
 
   private zero(kind: SensorKind): void {
     if (kind === 'hr') this.heartRate.set(0);
-    else {
-      this.power.set(0);
-      this.cadence.set(0);
+    if (kind === 'trainer') this.power.set(0);
+    if (kind === 'cadence' || (kind === 'trainer' && this.state.cadence() !== 'on')) {
+      this.stopCrank();
       this.crank = undefined;
     }
   }
