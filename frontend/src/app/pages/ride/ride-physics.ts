@@ -175,3 +175,11 @@ export const saveSamples = (s: Sample[]) => {
     // Storage full: the samples still go to the server at the end, as long as the page stays open.
   }
 };
+
+/** "1:02:05" or "12:05". */
+export function clock(seconds: number): string {
+  const s = Math.floor(seconds);
+  const mm = String(Math.floor(s / 60) % 60).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${mm}:${ss}` : `${Math.floor(s / 60)}:${ss}`;
+}

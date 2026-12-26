@@ -6,10 +6,11 @@ import { LucideBike, LucideBluetooth, LucideHistory, LucideRoute, LucideSettings
 import { HealthService } from '@core/api';
 import { CurrentUser } from '@core/auth/current-user';
 import { Pending } from '@pages/friends/pending';
+import { JoinRide } from '@pages/ride/live-ride';
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideBike, LucideBluetooth, LucideHistory, LucideRoute, LucideSettings, LucideShieldCheck, LucideUsers],
+  imports: [RouterOutlet, JoinRide, RouterLink, RouterLinkActive, LucideBike, LucideBluetooth, LucideHistory, LucideRoute, LucideSettings, LucideShieldCheck, LucideUsers],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './shell.html',
 })

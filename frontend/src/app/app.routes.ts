@@ -35,6 +35,7 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'ride' },
       { path: 'ride', title: 'Ride · Bicyclette', loadComponent: () => import('@pages/ride/ride').then((m) => m.Ride) },
+      { path: 'ride/live', title: 'Follow your ride · Bicyclette', loadComponent: () => import('@pages/ride/follow').then((m) => m.Follow) },
       { path: 'ride/:id', title: 'Riding · Bicyclette', loadComponent: () => import('@pages/ride/ride-session').then((m) => m.RideSession) },
       { path: 'rides', title: 'Activities · Bicyclette', loadComponent: () => import('@pages/rides/rides').then((m) => m.Rides) },
       { path: 'routes', title: 'Routes · Bicyclette', loadComponent: () => import('@pages/routes/routes').then((m) => m.RoutesPage) },
