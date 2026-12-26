@@ -56,7 +56,7 @@ describe('following a ride', () => {
     expect(el.textContent).toContain('did not reach the other device');
   });
 
-  it('offers to follow a ride from another device, not the one just left on this one', async () => {
+  it('offers to join a ride on another screen, not the one just left on this one', async () => {
     saveRideInProgress({ routeId: 'r1', routeName: 'Col', distance: 1, elapsed: 1, climbed: 0, gear: 7, startedAt, finished: false, sums: { power: 0, cadence: 0, hr: 0, hrTime: 0, maxPower: 0, maxHr: 0 } });
     const { fixture, http, el } = setup(Ride);
     const answer = async (l: RoutesLiveRide) => {
@@ -65,11 +65,18 @@ describe('following a ride', () => {
       fixture.detectChanges();
     };
     await vi.advanceTimersByTimeAsync(0);
-    await answer({ ...live, startedAt: '2026-12-26T10:00:00.12Z' }); // Go trims trailing zeros
-    expect(el.textContent).not.toContain('Riding on another device');
-    await vi.advanceTimersByTimeAsync(5000);
-    await answer({ ...live, startedAt: '2026-12-26T11:00:00Z' });
-    expect(el.textContent).toContain('Riding on another device');
+    const same = { ...live, startedAt: '2026-12-26T10:00:00.12Z' }; // Go trims trailing zeros
+    await answer(same);
+    expect(el.textContent).not.toContain('Ride in progress');
+    expect(el.textContent).toContain('Follow and control it here');
+    await vi.advanceTimersByTimeAsync(3000);
+    await answer({ ...same, ageS: 3.2 }); // left: nobody shares it any more
+    expect(el.textContent).not.toContain('Ride in progress');
+    expect(el.textContent).toContain('Resume');
+    await vi.advanceTimersByTimeAsync(3000);
+    await answer(same); // still shared: another window of this browser rides it
+    expect(el.textContent).toContain('Ride in progress');
+    expect(el.textContent).not.toContain('Resume');
   });
 });
 

@@ -4,14 +4,16 @@
   @if (elsewhere(); as l) {
     <a routerLink="/ride/live" class="mt-6 flex items-center gap-4 rounded-3xl border border-go/60 bg-go/10 p-4 transition-colors hover:border-go sm:p-6">
       <span class="min-w-0 flex-1">
-        <span class="block text-sm font-semibold tracking-wide text-go uppercase">Riding on another device</span>
+        <span class="block text-sm font-semibold tracking-wide text-go uppercase">Ride in progress on another screen</span>
         <span class="block text-ink-muted tabular-nums">{{ km(l.distanceM) }} km done</span>
       </span>
-      <span class="btn-go">Follow</span>
+      <span class="btn-go">Join</span>
     </a>
+  } @else {
+    <a routerLink="/ride/live" class="mt-2 inline-flex min-h-11 items-center text-ink-muted underline-offset-4 hover:text-go hover:underline">Riding on another device? Follow and control it here →</a>
   }
 
-  @if (unfinished(); as u) {
+  @if (paused(); as u) {
     <section class="mt-6 flex flex-wrap items-center gap-3 rounded-3xl border border-go/60 bg-linear-to-br from-go/15 to-surface p-4 sm:gap-4 sm:p-6" aria-labelledby="hero-title">
       <div class="min-w-0 flex-1 basis-56">
         <p class="text-sm font-semibold tracking-wide text-go uppercase">Paused</p>
