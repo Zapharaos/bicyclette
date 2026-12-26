@@ -101,7 +101,7 @@ const LANE = 16;
       </g>
       @if (r.name) {
         <!-- Beside the rider, on the outer side, so neighbours' names never overlap. -->
-        <text [attr.x]="r.x + r.lane + (r.lane < 0 ? -10 : 10)" [attr.y]="r.y + 3" [attr.text-anchor]="r.lane < 0 ? 'end' : 'start'" class="fill-ink text-[9px] font-semibold" paint-order="stroke" stroke="var(--color-ground)" stroke-width="3">{{ r.name }}</text>
+        <text [attr.x]="r.x + r.lane + (r.lane < 0 ? -10 : 10)" [attr.y]="r.y + 3" [attr.text-anchor]="r.lane < 0 ? 'end' : 'start'" [attr.font-size]="nameSize()" class="fill-ink font-semibold" paint-order="stroke" stroke="var(--color-ground)" stroke-width="3">{{ r.name }}</text>
       }
       }
     </svg>
@@ -137,12 +137,16 @@ export class RoadView {
    * the rider stays centred and the same size whatever space the page gives.
    */
   protected readonly width = signal(200);
+  /** Names keep 12 px on screen at least, however low the box is. */
+  protected readonly nameSize = signal(9);
 
   constructor() {
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     const watch = new ResizeObserver(([e]) => {
       const { width, height } = e.contentRect;
-      if (width > 0 && height > 0) this.width.set(Math.round((300 * width) / height));
+      if (!width || !height) return;
+      this.width.set(Math.round((300 * width) / height));
+      this.nameSize.set(Math.max(9, (12 * 300) / height));
     });
     watch.observe(host);
     inject(DestroyRef).onDestroy(() => watch.disconnect());

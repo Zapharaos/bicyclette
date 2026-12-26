@@ -622,6 +622,7 @@ export class RideSession {
         step: this.part(),
         ftpW: this.profile.ftp,
         maxHrBpm: this.profile.maxHr,
+        rivals: this.rivals(),
         trainer: this.trainerName() !== null,
         canStart: !this.waitingForGroup() || this.canStartGroup(),
         running: this.running(),

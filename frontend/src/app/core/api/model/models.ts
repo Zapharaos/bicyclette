@@ -34,6 +34,7 @@ export * from './routes-live-command-input';
 export * from './routes-live-commands';
 export * from './routes-live-ride';
 export * from './routes-live-ride-input';
+export * from './routes-live-rival';
 export * from './routes-period-totals';
 export * from './routes-point';
 export * from './routes-ride';

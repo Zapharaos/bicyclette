@@ -7,6 +7,7 @@
  * https://openapi-generator.tech
  * Do not edit the class manually.
  */
+import { RoutesLiveRival } from './routes-live-rival';
 
 
 export interface RoutesLiveRide { 
@@ -31,6 +32,7 @@ export interface RoutesLiveRide {
     heartRateBpm: number;
     maxHrBpm: number;
     powerW: number;
+    rivals: Array<RoutesLiveRival>;
     routeId: string;
     routeName: string;
     /**

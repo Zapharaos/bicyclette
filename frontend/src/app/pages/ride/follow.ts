@@ -52,8 +52,11 @@ export function followedDistance(r: RoutesLiveRide, sinceReceivedS: number): num
           </div>
         </header>
 
-        <div class="h-1.5 shrink-0 rounded-full bg-raised short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="h.progress" aria-valuemin="0" aria-valuemax="100">
+        <div class="relative h-1.5 shrink-0 rounded-full bg-raised short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="h.progress" aria-valuemin="0" aria-valuemax="100">
           <div class="h-full rounded-full bg-go transition-[width] duration-300" [style.width.%]="h.progress"></div>
+          @for (x of l.rivals; track x.id) {
+            <span class="absolute top-1/2 size-3 -translate-1/2 rounded-full border-2 border-ground transition-[left] duration-300" [style.background]="x.color" [style.left.%]="(x.distance / (road()?.distanceM || 1)) * 100" [title]="x.name"></span>
+          }
         </div>
 
         @if (lost()) {
@@ -72,9 +75,9 @@ export function followedDistance(r: RoutesLiveRide, sinceReceivedS: number): num
             }
             @if (road(); as r) {
               @if (showMap()) {
-                <div class="absolute inset-0 rounded-2xl border border-line bg-ground p-6" role="img" aria-label="The whole route, with you on it"><app-route-outline [preview]="r.preview" [dots]="mapDots()" /></div>
+                <div class="absolute inset-0 rounded-2xl border border-line bg-ground p-6" role="img" aria-label="The whole route, with everyone on it"><app-route-outline [preview]="r.preview" [dots]="mapDots()" /></div>
               } @else {
-                <app-road-view class="absolute inset-0" [points]="r.points" [distance]="distance()" [cadence]="legCadence()" [speed]="l.speedMs" />
+                <app-road-view class="absolute inset-0" [points]="r.points" [distance]="distance()" [cadence]="legCadence()" [speed]="l.speedMs" [others]="rivals()" />
               }
               <div class="absolute top-3 left-3 z-20">
                 <button type="button" class="grid size-11 place-items-center rounded-full border border-line bg-surface/85 text-ink-muted hover:text-ink" [attr.aria-pressed]="showMap()" [attr.aria-label]="showMap() ? 'Show the road' : 'Show the whole route'" (click)="showMap.set(!showMap())">
@@ -95,7 +98,7 @@ export function followedDistance(r: RoutesLiveRide, sinceReceivedS: number): num
         </div>
         @if (road(); as r) {
           <div class="rounded-2xl border border-line bg-surface p-2">
-            <app-elevation-chart [points]="r.points" [riders]="me()" />
+            <app-elevation-chart [points]="r.points" [riders]="riders()" />
           </div>
         }
       </main>
@@ -131,8 +134,19 @@ export class Follow {
     const r = this.road();
     return r ? indexAt(r.points, this.distance()) : null;
   });
-  /** A dot on the profile, moved at each update rather than each frame. */
-  protected readonly me = computed(() => [{ id: 'me', name: 'You', distance: this.live()?.distanceM ?? 0, color: 'var(--color-go)', ghost: false }]);
+  /** Dots on the profile, moved at each update rather than each frame. */
+  protected readonly riders = computed(() => {
+    const l = this.live();
+    return l ? [...l.rivals, { id: 'me', name: 'You', distance: l.distanceM, color: 'var(--color-go)', ghost: false }] : [];
+  });
+  /** The ghost and friends, moved on as much as you are: the gaps stay those of the riding screen. */
+  protected readonly rivals = computed(() => {
+    const l = this.live();
+    if (!l) return [];
+    const ahead = this.distance() - l.distanceM;
+    const end = this.road()?.distanceM ?? Infinity;
+    return l.rivals.map((x) => (x.moving ? { ...x, distance: Math.max(0, Math.min(end, x.distance + ahead)) } : x));
+  });
   /** As on the riding screen: a steady 85 when nothing measures the cadence. */
   protected readonly legCadence = computed(() => {
     const l = this.live();
@@ -162,7 +176,8 @@ export class Follow {
   protected readonly showMap = signal(false);
   protected readonly mapDots = computed(() => {
     const r = this.road();
-    return r ? [{ ...positionAt(r.points, this.distance()), color: 'var(--color-go)', r: 5 }] : [];
+    if (!r) return [];
+    return [...this.rivals().map((x) => ({ ...positionAt(r.points, x.distance), color: x.color, r: 3.5 })), { ...positionAt(r.points, this.distance()), color: 'var(--color-go)', r: 5 }];
   });
   /** As on the riding screen: on a short screen the header and menu hide while riding; a tap on the road shows them. */
   protected readonly showTop = signal(false);

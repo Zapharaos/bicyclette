@@ -15,6 +15,20 @@ const liveStaleAfter = 15 * time.Second
 // liveHeldFor: a screen that shared this recently keeps the ride, unless another one has a better claim.
 const liveHeldFor = 5 * time.Second
 
+// LiveRival is a ghost or a friend on the road, as the riding screen draws them.
+type LiveRival struct {
+	ID   string `json:"id" validate:"required"`
+	Name string `json:"name" validate:"required"`
+	// Distance along the route, in metres.
+	Distance float64 `json:"distance" validate:"required"`
+	Ghost    bool    `json:"ghost" validate:"required"`
+	Moving   bool    `json:"moving" validate:"required"`
+	Color    string  `json:"color" validate:"required"`
+}
+
+// maxLiveRivals: a group ride invites 50 friends at most, and there is one ghost.
+const maxLiveRivals = 52
+
 // LiveRideInput is the ride as the screen riding it shares it, twice a second, from the moment its route is open.
 type LiveRideInput struct {
 	// ScreenID tells the rider's screens apart: one of them rides, the others follow it.
@@ -32,8 +46,9 @@ type LiveRideInput struct {
 	// Step grows at each pause, from 1.
 	Step int `json:"step" validate:"required"`
 	// FtpW and MaxHrBpm are the rider's, kept on the riding screen, for the zones.
-	FtpW     float64 `json:"ftpW" validate:"required"`
-	MaxHrBpm float64 `json:"maxHrBpm" validate:"required"`
+	FtpW     float64     `json:"ftpW" validate:"required"`
+	MaxHrBpm float64     `json:"maxHrBpm" validate:"required"`
+	Rivals   []LiveRival `json:"rivals" validate:"required"`
 	// Trainer is true while a trainer is paired to this screen.
 	Trainer bool `json:"trainer" validate:"required"`
 	// CanStart is false in a group ride until its host starts it.
@@ -78,7 +93,12 @@ func (in LiveRideInput) valid() bool {
 			return false
 		}
 	}
-	return in.RouteID != uuid.Nil && in.ScreenID != "" && len(in.ScreenID) <= 64
+	for _, r := range in.Rivals {
+		if r.Distance < 0 || r.Distance > 1e7 {
+			return false
+		}
+	}
+	return in.Rivals != nil && len(in.Rivals) <= maxLiveRivals && in.RouteID != uuid.Nil && in.ScreenID != "" && len(in.ScreenID) <= 64
 }
 
 // claim ranks the rider's screens when several have a route open: the one with the trainer rides, then the one moving.
@@ -157,7 +177,7 @@ func (s *Store) liveRide(userID uuid.UUID, now time.Time) (LiveRide, bool) {
 //	@Router		/api/v1/rides/live [put]
 func (s *Store) ShareLiveRide(w http.ResponseWriter, r *http.Request) {
 	var in LiveRideInput
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in); err != nil || !in.valid() {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil || !in.valid() {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}

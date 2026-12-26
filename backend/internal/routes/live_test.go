@@ -11,7 +11,7 @@ import (
 func TestLiveRide(t *testing.T) {
 	s, now := NewStore(nil), time.Now()
 	ann, bob := uuid.New(), uuid.New()
-	in := LiveRideInput{ScreenID: "pc", RouteID: uuid.New(), DistanceM: 1200, SpeedMs: 8, Running: true}
+	in := LiveRideInput{ScreenID: "pc", Rivals: []LiveRival{}, RouteID: uuid.New(), DistanceM: 1200, SpeedMs: 8, Running: true}
 
 	s.shareLive(ann, in, now)
 	if v, ok := s.liveRide(ann, now.Add(2*time.Second)); !ok || v.DistanceM != 1200 || v.AgeS != 2 {
@@ -73,6 +73,11 @@ func TestLiveRide(t *testing.T) {
 
 	bad := in
 	bad.SpeedMs = -1
+	far := in
+	far.Rivals = []LiveRival{{ID: "g", Distance: -1}}
+	if far.valid() {
+		t.Fatal("a rival off the road")
+	}
 	if !in.valid() || bad.valid() || (LiveRideInput{}).valid() {
 		t.Fatal("validation")
 	}

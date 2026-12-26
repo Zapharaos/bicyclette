@@ -7,7 +7,7 @@ import { BASE_PATH, RoutesLiveRide } from '@core/api';
 import { Follow, followedDistance } from './follow';
 import { JoinRide, SCREEN_ID } from './live-ride';
 
-const live: RoutesLiveRide = { screenId: 'pc', routeId: 'r1', routeName: 'Col', trainer: false, canStart: true, distanceM: 1000, elapsedS: 125, climbedM: 12, step: 1, ftpW: 250, maxHrBpm: 190, speedMs: 10, powerW: 210, cadenceRpm: 88, heartRateBpm: 140, gear: 7, running: true, finished: false, ageS: 0.5 };
+const live: RoutesLiveRide = { screenId: 'pc', rivals: [], routeId: 'r1', routeName: 'Col', trainer: false, canStart: true, distanceM: 1000, elapsedS: 125, climbedM: 12, step: 1, ftpW: 250, maxHrBpm: 190, speedMs: 10, powerW: 210, cadenceRpm: 88, heartRateBpm: 140, gear: 7, running: true, finished: false, ageS: 0.5 };
 
 function setup<T>(component: new () => T) {
   TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }] });
@@ -20,6 +20,7 @@ describe('following a ride', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     localStorage.clear();
   });
 
@@ -53,6 +54,26 @@ describe('following a ride', () => {
     sent.flush(null, { status: 404, statusText: 'Not riding' });
     fixture.detectChanges();
     expect(el.textContent).toContain('did not reach the other device');
+  });
+
+  it('shows the ghost and friends on the road and the profile', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe = () => undefined; disconnect = () => undefined; }); // jsdom has none
+    const { fixture, http, el } = setup(Follow);
+    const rival = { ghost: false, moving: false, color: 'red' };
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/v1/rides/live').flush({ ...live, running: false, rivals: [{ ...rival, id: 'g', name: "Ann's ghost", distance: 1500, ghost: true }, { ...rival, id: 'b', name: 'Bob', distance: 200 }] });
+    fixture.detectChanges();
+    const points = [0, 1000, 2000].map((dist) => ({ lat: 45 + dist / 1e5, lon: 6, ele: 100, dist }));
+    http.expectOne('/api/v1/routes/r1').flush({ id: 'r1', name: 'Col', distanceM: 2000, preview: [[45, 6], [45.02, 6]], points });
+    await vi.advanceTimersByTimeAsync(100);
+    fixture.detectChanges();
+    expect(el.querySelector('app-road-view')?.textContent).toContain('500 m ahead');
+    expect(el.querySelector('app-road-view')?.textContent).toContain('800 m behind');
+    const profile = el.querySelector('app-elevation-chart')?.textContent;
+    for (const name of ["Ann's ghost", 'Bob', 'You']) expect(profile).toContain(name);
+    el.querySelector<HTMLButtonElement>('[aria-label="Show the whole route"]')!.click();
+    fixture.detectChanges();
+    expect(el.querySelectorAll('app-route-outline circle[fill="red"]')).toHaveLength(2);
   });
 
   it('starts a ride in preparation', async () => {
