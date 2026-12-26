@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,13 +60,15 @@ type Route struct {
 	Mine bool `db:"mine" json:"mine" validate:"required"`
 }
 
-// Store keeps routes in Postgres. Every call is scoped to one rider.
+// Store keeps routes in Postgres and the rides being ridden in memory. Every call is scoped to one rider.
 type Store struct {
-	db *sqlx.DB
+	db   *sqlx.DB
+	mu   sync.Mutex
+	live map[uuid.UUID]liveEntry
 }
 
 func NewStore(db *sqlx.DB) *Store {
-	return &Store{db: db}
+	return &Store{db: db, live: map[uuid.UUID]liveEntry{}}
 }
 
 const summaryColumns = `id, name, created_at, preview, distance_m, elevation_gain_m, elevation_loss_m, min_elevation_m, max_elevation_m, max_grade, duration_s, duration_estimated`

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { DatePipe } from '@angular/common';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
+import { catchError, exhaustMap, of, timeout, timer } from 'rxjs';
 
 import { RidesService, RoutesService } from '@core/api';
 import { ask } from '@core/ui/confirm';
@@ -27,6 +28,15 @@ export class Ride {
   protected readonly routes = rxResource({ stream: () => this.routesApi.listRoutes() });
   protected readonly rides = rxResource({ stream: () => this.ridesApi.listRides() });
   protected readonly unfinished = signal(loadRideInProgress());
+  private readonly live = rxResource({
+    stream: () => timer(0, 5000).pipe(exhaustMap(() => this.ridesApi.getLiveRide().pipe(timeout(5000), catchError(() => of(null))))),
+  });
+  /** The ride going on on another device. The one just left on this device is Paused below, not live. */
+  protected readonly elsewhere = computed(() => {
+    const l = this.live.value();
+    const mine = this.unfinished();
+    return l && (!mine || Date.parse(mine.startedAt) !== Date.parse(l.startedAt)) ? l : null;
+  });
   protected readonly km = km;
   protected readonly metres = metres;
   protected readonly hoursMinutes = hoursMinutes;

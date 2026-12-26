@@ -17,7 +17,7 @@ const FAILED: Record<SensorKind, string> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (!sensors.available) {
-      <p class="py-3 text-ink-muted">This browser cannot use Bluetooth: Firefox, Safari and every browser on iPhone or iPad lack it. Open Bicyclette in Chrome or Edge on a computer or Android to pair your trainer, heart-rate strap and cadence sensor.</p>
+      <p class="py-3 text-ink-muted">This browser cannot use Bluetooth: Firefox, Safari and every browser on iPhone or iPad lack it. Open Bicyclette in Chrome or Edge on a computer or Android to pair your trainer, heart-rate strap and cadence sensor. Once you ride there, follow it here from the Ride page.</p>
     } @else {
       <ul class="divide-y divide-line">
         @for (row of rows; track row.kind) {

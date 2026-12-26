@@ -13,6 +13,7 @@ Ride real roads on your home trainer, alone or with friends. Bicyclette connects
 
 - **Ride real routes**: import any GPX; the trainer (FTMS) follows the slope while you shift virtual gears.
 - **Live ride screen**: big numbers for power, cadence, heart rate and speed, readable from the saddle.
+- **Second screen**: ride on the computer paired with your trainer and follow it live, read-only, on your phone (iPhone included).
 - **Friends**: add friends with a code, see their rides, and copy the roads they rode.
 - **Ghost races**: race your own or a friend's earlier ride on the same road, with the gap shown as you go.
 - **Group rides**: invite friends to ride a road together; a shared countdown, then everyone live on the road and the profile.

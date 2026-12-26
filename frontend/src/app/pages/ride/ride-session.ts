@@ -3,14 +3,15 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { LucideChevronDown, LucideChevronUp, LucideLayers, LucideMap, LucideMerge, LucidePause, LucidePlay, LucideUsers, LucideX } from '@lucide/angular';
 import { ask } from '@core/ui/confirm';
+import { keepAwake } from '@core/ui/keep-awake';
 
 import { FriendsService, GroupRidesService, GroupridesState, RidesService, RoutesGhost, RoutesService } from '@core/api';
-import { map } from 'rxjs';
+import { map, timeout } from 'rxjs';
 import { CurrentUser } from '@core/auth/current-user';
 import { ElevationChart } from '../routes/elevation-chart';
 import { RouteOutline } from '../routes/route-outline';
 import { BANDS, bandOf, gradeAt, indexAt, km, percent, Point, saveRouteSpeed, shortDuration } from '../routes/route-data';
-import { GEARS, HR_ZONES, loadGhostChoice, loadProfile, loadRideInProgress, saveGhostChoice, loadSamples, mergeSteps, saveRideInProgress, saveSamples, NEUTRAL_GEAR, POWER_ZONES, Sample, Step, step, stepSamples, stepsOf, trainerGrade, zoneOf } from './ride-physics';
+import { clock, GEARS, HR_ZONES, loadGhostChoice, loadProfile, loadRideInProgress, saveGhostChoice, loadSamples, mergeSteps, saveRideInProgress, saveSamples, NEUTRAL_GEAR, POWER_ZONES, Sample, Step, step, stepSamples, stepsOf, trainerGrade, zoneOf } from './ride-physics';
 import { RoadView, positionAt } from './road-view';
 import { RideExport, StepExport } from '../rides/ride-export';
 import { DatePipe, formatDate } from '@angular/common';
@@ -504,6 +505,7 @@ export class RideSession {
   private readonly focus = computed(() => this.running() && !this.showTop());
 
   constructor() {
+    keepAwake();
     const root = inject(DOCUMENT).documentElement;
     effect(() => {
       if (!this.trainerName()) return untracked(() => this.power.set(0)); // unpaired: the slider takes over from 0
@@ -519,7 +521,10 @@ export class RideSession {
     effect(() => root.toggleAttribute('data-focus', this.focus()));
     inject(DestroyRef).onDestroy(() => root.removeAttribute('data-focus'));
     const timer = setInterval(() => this.tick(), TICK_MS);
-    const groupTimer = setInterval(() => this.shareGroupPosition(), 1000);
+    const groupTimer = setInterval(() => {
+      this.shareGroupPosition();
+      this.shareLive();
+    }, 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(groupTimer));
     let frame = 0;
     const draw = () => {
@@ -692,6 +697,34 @@ export class RideSession {
     });
   }
 
+  private liveShared = false;
+  private liveBusy = false;
+
+  /** Once a second: share the ride with the rider's other devices, from its first pedal stroke here to its end. */
+  private shareLive(): void {
+    // Only a screen that rode: opening the same route on a second device must not replace the ride.
+    this.liveShared ||= this.running();
+    const r = this.route.value();
+    if (!r || !this.startedAt || !this.liveShared || this.liveBusy || this.saving()) return;
+    this.liveBusy = true;
+    const done = () => (this.liveBusy = false); // a dropped request: the next second tries again
+    this.rides
+      .shareLiveRide({
+        routeId: r.id,
+        startedAt: this.startedAt.toISOString(),
+        distanceM: this.distance(),
+        elapsedS: this.elapsed(),
+        speedMs: this.speed(),
+        powerW: this.power3s(),
+        cadenceRpm: this.cadence(),
+        heartRateBpm: this.heartRate(),
+        running: this.running(),
+        finished: this.finished(),
+      })
+      .pipe(timeout(5000))
+      .subscribe({ next: done, error: done });
+  }
+
   protected startGroup(): void {
     const id = this.group();
     if (id) this.groupApi.startGroupRide(id).subscribe({ next: () => this.shareGroupPosition(), error: () => this.problem.set('The group ride could not be started. Try again.') });
@@ -859,12 +892,4 @@ export class RideSession {
         },
       });
   }
-}
-
-/** "1:02:05" or "12:05". */
-function clock(seconds: number): string {
-  const s = Math.floor(seconds);
-  const mm = String(Math.floor(s / 60) % 60).padStart(2, '0');
-  const ss = String(s % 60).padStart(2, '0');
-  return s >= 3600 ? `${Math.floor(s / 3600)}:${mm}:${ss}` : `${Math.floor(s / 60)}:${ss}`;
 }

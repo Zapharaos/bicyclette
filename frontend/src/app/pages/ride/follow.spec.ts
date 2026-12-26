@@ -1,0 +1,67 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import { BASE_PATH, RoutesLiveRide } from '@core/api';
+import { Follow, followedDistance } from './follow';
+import { Ride } from './ride';
+import { saveRideInProgress } from './ride-physics';
+
+const startedAt = '2026-12-26T10:00:00.120Z';
+const live: RoutesLiveRide = { routeId: 'r1', startedAt, distanceM: 1000, elapsedS: 125, speedMs: 10, powerW: 210, cadenceRpm: 88, heartRateBpm: 140, running: true, finished: false, ageS: 0.5 };
+
+function setup<T>(component: new () => T) {
+  TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }] });
+  const fixture = TestBed.createComponent(component);
+  fixture.detectChanges();
+  return { fixture, http: TestBed.inject(HttpTestingController), el: fixture.nativeElement as HTMLElement };
+}
+
+describe('following a ride', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  it('moves the rider on between updates, but not when paused or without news', () => {
+    expect(followedDistance(live, 0.5)).toBe(1010);
+    expect(followedDistance(live, 60)).toBe(1050);
+    expect(followedDistance({ ...live, running: false }, 2)).toBe(1000);
+  });
+
+  it('waits for a ride, then shows it, then says when the road cannot be loaded', async () => {
+    const { fixture, http, el } = setup(Follow);
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/v1/rides/live').flush(null, { status: 204, statusText: 'No Content' });
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Nothing to follow yet');
+
+    await vi.advanceTimersByTimeAsync(1000);
+    http.expectOne('/api/v1/rides/live').flush(live);
+    fixture.detectChanges();
+    http.expectOne('/api/v1/routes/r1').flush(null, { status: 500, statusText: 'Down' });
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(el.textContent).toContain('36.0');
+    expect(el.textContent).toContain('2:05');
+    expect(el.textContent).toContain('The road could not be loaded');
+  });
+
+  it('offers to follow a ride from another device, not the one just left on this one', async () => {
+    saveRideInProgress({ routeId: 'r1', routeName: 'Col', distance: 1, elapsed: 1, climbed: 0, gear: 7, startedAt, finished: false, sums: { power: 0, cadence: 0, hr: 0, hrTime: 0, maxPower: 0, maxHr: 0 } });
+    const { fixture, http, el } = setup(Ride);
+    const answer = async (l: RoutesLiveRide) => {
+      http.expectOne('/api/v1/rides/live').flush(l);
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+    };
+    await vi.advanceTimersByTimeAsync(0);
+    await answer({ ...live, startedAt: '2026-12-26T10:00:00.12Z' }); // Go trims trailing zeros
+    expect(el.textContent).not.toContain('Riding on another device');
+    await vi.advanceTimersByTimeAsync(5000);
+    await answer({ ...live, startedAt: '2026-12-26T11:00:00Z' });
+    expect(el.textContent).toContain('Riding on another device');
+  });
+});

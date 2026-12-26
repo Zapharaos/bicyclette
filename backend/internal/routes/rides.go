@@ -172,6 +172,7 @@ func (s *Store) SaveRide(w http.ResponseWriter, r *http.Request) {
 		zap.L().Error("routes.SaveRide", zap.Error(err))
 		w.WriteHeader(http.StatusInternalServerError)
 	default:
+		s.endLive(userID)
 		writeJSON(w, v)
 	}
 }
