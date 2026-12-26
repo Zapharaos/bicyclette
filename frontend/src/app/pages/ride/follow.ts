@@ -1,16 +1,18 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
-import { LucideChevronDown, LucideChevronUp, LucidePause, LucidePlay } from '@lucide/angular';
+import { LucideLayers, LucideMap, LucidePause, LucidePlay } from '@lucide/angular';
 import { catchError, exhaustMap, of, timeout, timer } from 'rxjs';
 
 import { RidesService, RoutesLiveRide, RoutesService } from '@core/api';
 import { ask } from '@core/ui/confirm';
 import { keepAwake } from '@core/ui/keep-awake';
 import { ElevationChart } from '../routes/elevation-chart';
-import { BANDS, bandOf, gradeAt, indexAt, km, percent } from '../routes/route-data';
-import { clock, GEARS } from './ride-physics';
-import { RoadView } from './road-view';
+import { gradeAt, indexAt } from '../routes/route-data';
+import { RouteOutline } from '../routes/route-outline';
+import { hudOf, LivePanel } from './live-panel';
+import { DEFAULT_PROFILE, NEUTRAL_GEAR } from './ride-physics';
+import { positionAt, RoadView } from './road-view';
 
 /** Seconds without news before we stop moving the rider on and say so. */
 const LOST_S = 5;
@@ -24,58 +26,72 @@ export function followedDistance(r: RoutesLiveRide, sinceReceivedS: number): num
 @Component({
   selector: 'app-follow',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, RoadView, ElevationChart, LucideChevronDown, LucideChevronUp, LucidePause, LucidePlay],
+  imports: [RouterLink, RoadView, ElevationChart, RouteOutline, LivePanel, LucideLayers, LucideMap, LucidePause, LucidePlay],
   template: `
     @if (live(); as l) {
-      <main class="mx-auto flex max-w-3xl flex-col gap-3 p-3 md:p-5">
-        <h1 class="truncate font-display text-2xl leading-tight font-semibold uppercase">{{ road()?.name ?? 'Your ride' }}</h1>
+      @let h = hud();
+      <main class="mx-auto flex max-w-6xl flex-col gap-3 p-3 md:p-5 short:gap-2 short:p-2">
+        <header class="flex flex-wrap items-center gap-2 short:in-data-focus:hidden">
+          <div class="mr-auto min-w-0">
+            <h1 class="truncate font-display text-2xl font-semibold uppercase leading-tight">{{ l.routeName }}</h1>
+          </div>
+          @if (l.step > 1) {
+            <span class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-go/60 px-3.5 text-sm font-medium text-go"><svg lucideLayers class="size-4" aria-hidden="true"></svg>Step {{ l.step }}</span>
+          }
+          <div class="flex basis-full gap-2 sm:basis-auto">
+            @if (!l.running && l.elapsedS >= 1) {
+              <button type="button" class="btn-quiet flex-1 justify-center disabled:opacity-50 sm:flex-none" [disabled]="lost() || ending()" (click)="end(l.finished)">{{ ending() ? 'Saving…' : 'End' }}</button>
+            }
+            @if (!l.canStart) {
+              <span class="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-line px-5 text-ink-muted sm:flex-none" role="status">Waiting for the host</span>
+            } @else if (!l.finished) {
+              <button type="button" class="btn-go flex-1 justify-center gap-2 disabled:opacity-50 sm:min-w-32 sm:flex-none" [disabled]="lost() || ending()" (click)="toggleRun(l.running)">
+                @if (l.running) { <svg lucidePause class="size-5" aria-hidden="true"></svg> Pause } @else { <svg lucidePlay class="size-5" aria-hidden="true"></svg> {{ l.elapsedS ? 'Resume' : 'Start' }} }
+              </button>
+            }
+          </div>
+        </header>
+
+        <div class="h-1.5 shrink-0 rounded-full bg-raised short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="h.progress" aria-valuemin="0" aria-valuemax="100">
+          <div class="h-full rounded-full bg-go transition-[width] duration-300" [style.width.%]="h.progress"></div>
+        </div>
+
         @if (lost()) {
           <p class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-2" role="alert">No news from the other screen, trying again.</p>
-        } @else if (l.finished) {
-          <p class="rounded-xl border border-go/60 bg-go/10 px-4 py-2 font-medium" role="status">Finish! Press End to save.</p>
-        } @else if (!l.elapsedS && !l.running) {
-          <p class="rounded-xl border border-line bg-surface px-4 py-2" role="status">{{ !l.canStart ? 'In the group, waiting for the host to start.' : l.trainer ? 'Ready: press Start, or just pedal.' : 'Ready: press Start here or on the other screen.' }}</p>
-        } @else if (!l.running) {
-          <p class="rounded-xl border border-line bg-surface px-4 py-2" role="status">Paused</p>
         }
         @if (problem()) {
           <p class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-2" role="alert">{{ problem() }}</p>
         }
-        <div class="grid gap-3 short:grid-cols-2">
-          <div class="relative h-[32dvh] short:h-auto">
+
+        <div class="grid gap-3 lg:grid-cols-[1fr_20rem] short:h-[calc(100dvh-1rem)] short:grid-cols-[1fr_18rem] short:gap-2">
+          <div class="relative h-[max(8rem,calc(100dvh-37rem))] sm:h-80 lg:h-auto lg:min-h-80 short:h-auto short:min-h-0">
+            @if (l.running) {
+              <button type="button" class="absolute inset-0 z-10 hidden short:block" [attr.aria-label]="showTop() ? 'Hide the controls' : 'Show the controls'" (click)="showTop.update((v) => !v)">
+                <span class="absolute top-3 left-16 hidden min-h-11 items-center rounded-full border border-line bg-surface/80 px-3.5 text-sm text-ink-muted short:in-data-focus:inline-flex">Controls</span>
+              </button>
+            }
             @if (road(); as r) {
-              <app-road-view class="absolute inset-0" [points]="r.points" [distance]="distance()" [cadence]="legCadence()" [speed]="l.running ? l.speedMs : 0" />
+              @if (showMap()) {
+                <div class="absolute inset-0 rounded-2xl border border-line bg-ground p-6" role="img" aria-label="The whole route, with you on it"><app-route-outline [preview]="r.preview" [dots]="mapDots()" /></div>
+              } @else {
+                <app-road-view class="absolute inset-0" [points]="r.points" [distance]="distance()" [cadence]="legCadence()" [speed]="l.speedMs" />
+              }
+              <div class="absolute top-3 left-3 z-20">
+                <button type="button" class="grid size-11 place-items-center rounded-full border border-line bg-surface/85 text-ink-muted hover:text-ink" [attr.aria-pressed]="showMap()" [attr.aria-label]="showMap() ? 'Show the road' : 'Show the whole route'" (click)="showMap.set(!showMap())">
+                  <svg lucideMap class="size-5" aria-hidden="true"></svg>
+                </button>
+              </div>
             } @else if (route.error()) {
               <p class="p-4 text-ink-muted">The road could not be loaded. <button type="button" class="min-h-11 underline" (click)="route.reload()">Retry</button></p>
             }
+            @if (l.finished) {
+              <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-go">Finish! Press End to save</p>
+            } @else if (!l.running) {
+              <p class="pointer-events-none absolute inset-x-0 text-center font-display text-3xl font-semibold uppercase tracking-wide text-ink/80" [class.top-1/3]="l.elapsedS" [class.top-1/4]="!l.elapsedS">{{ l.elapsedS ? 'Paused' : !l.canStart ? 'Waiting for the host' : l.trainer ? 'Pedal to start' : 'Press Start' }}</p>
+              @if (l.elapsedS) { <p class="pointer-events-none absolute inset-x-0 top-1/3 mt-12 text-center text-ink-muted">Resuming starts step {{ l.step + 1 }}.</p> }
+            }
           </div>
-          <section class="overflow-hidden rounded-2xl border border-line bg-surface" aria-label="Live numbers">
-            <p class="flex justify-between px-4 pt-3 text-sm text-ink-muted"><span>Speed</span><span>Time <span class="ml-1 font-display text-2xl leading-none font-semibold text-ink tabular-nums">{{ time() }}</span></span></p>
-            <p class="px-4 pb-2 font-display text-8xl leading-none font-semibold tabular-nums short:text-6xl">{{ (l.running ? l.speedMs * 3.6 : 0).toFixed(1) }}<span class="ml-1 text-3xl text-ink-muted">km/h</span></p>
-            <dl class="grid grid-cols-3 gap-px border-t border-line bg-line">
-              @for (n of numbers(); track n.label) {
-                <div class="bg-surface px-4 py-2">
-                  <dt class="text-sm text-ink-muted">{{ n.label }}</dt>
-                  <dd class="font-display text-3xl font-semibold tabular-nums" [style.color]="n.color">{{ n.value }}<span class="ml-1 text-base text-ink-muted">{{ n.unit }}</span></dd>
-                </div>
-              }
-            </dl>
-          </section>
-        </div>
-        <!-- Always in reach, above the menu: this is what the rider touches while riding. -->
-        <div class="sticky bottom-[4.5rem] z-10 flex items-stretch gap-2 rounded-2xl border border-line bg-surface p-2 md:bottom-3">
-          <button type="button" class="grid min-h-16 flex-1 place-items-center rounded-xl bg-raised active:bg-line disabled:opacity-35" aria-label="Easier gear" [disabled]="lost() || l.gear <= 1" (click)="send('easier')"><svg lucideChevronDown class="size-8" aria-hidden="true"></svg></button>
-          <p class="w-14 self-center text-center text-xs text-ink-muted">Gear<span class="block font-display text-4xl leading-none font-semibold text-ink tabular-nums" aria-live="polite">{{ l.gear }}</span></p>
-          <button type="button" class="grid min-h-16 flex-1 place-items-center rounded-xl bg-raised active:bg-line disabled:opacity-35" aria-label="Harder gear" [disabled]="lost() || l.gear >= gears" (click)="send('harder')"><svg lucideChevronUp class="size-8" aria-hidden="true"></svg></button>
-          @if (!l.running && l.elapsedS >= 1) {
-            <button type="button" class="btn-quiet justify-center disabled:opacity-50" [disabled]="lost() || ending()" (click)="end(l.finished)">{{ ending() ? 'Saving…' : 'End' }}</button>
-          }
-          @if (!l.finished) {
-            <button type="button" class="btn-go justify-center disabled:opacity-50" [disabled]="lost() || ending() || !l.canStart" [attr.aria-label]="l.running ? 'Pause' : l.elapsedS ? 'Resume' : null" (click)="send(l.running ? 'pause' : 'resume')">
-              @if (l.running) { <svg lucidePause class="size-6" aria-hidden="true"></svg> } @else { <svg lucidePlay class="size-6" aria-hidden="true"></svg> }
-              @if (!l.elapsedS && !l.running) { <span class="ml-2">Start</span> }
-            </button>
-          }
+          <app-live-panel [hud]="h" [gear]="l.gear" [disabled]="lost()" (shift)="send($event > 0 ? 'harder' : 'easier')" />
         </div>
         @if (road(); as r) {
           <div class="rounded-2xl border border-line bg-surface p-2">
@@ -96,7 +112,6 @@ export class Follow {
   private readonly rides = inject(RidesService);
   private readonly routes = inject(RoutesService);
   private readonly router = inject(Router);
-  protected readonly gears = GEARS;
   protected readonly problem = signal('');
   /** End was asked for: the riding screen is saving. */
   protected readonly ending = signal(false);
@@ -123,25 +138,41 @@ export class Follow {
     const l = this.live();
     return l?.running ? l.cadenceRpm || (l.speedMs > 0.5 ? 85 : 0) : 0;
   });
-  protected readonly time = computed(() => clock(this.live()?.elapsedS ?? 0));
-  protected readonly numbers = computed(() => {
+  protected readonly hud = computed(() => {
     const l = this.live();
-    if (!l) return [];
     const r = this.road();
     const i = this.index();
-    const grade = r && i !== null ? gradeAt(r.points, i) : 0;
-    return [
-      { label: 'Power', value: Math.round(l.running ? l.powerW : 0), unit: 'W' },
-      { label: 'Cadence', value: Math.round(l.cadenceRpm) || '–', unit: 'rpm' },
-      { label: 'HR', value: Math.round(l.heartRateBpm) || '–', unit: 'bpm' },
-      { label: 'Grade', value: percent(grade), unit: '%', color: BANDS[bandOf(grade)].color },
-      { label: 'Done', value: km(l.distanceM), unit: 'km' },
-      { label: 'To go', value: r ? km(Math.max(0, r.distanceM - l.distanceM)) : '–', unit: 'km' },
-    ];
+    return hudOf({
+      total: r?.distanceM ?? 0,
+      grade: r && i !== null ? gradeAt(r.points, i) : 0,
+      running: l?.running ?? false,
+      power: l?.powerW ?? 0,
+      heartRate: l?.heartRateBpm ?? 0,
+      cadence: l?.cadenceRpm ?? 0,
+      speed: l?.speedMs ?? 0,
+      gear: l?.gear ?? NEUTRAL_GEAR,
+      distance: l?.distanceM ?? 0,
+      elapsed: l?.elapsedS ?? 0,
+      climbed: l?.climbedM ?? 0,
+      // The rider's own numbers live on the riding screen, so the zones match it.
+      ftp: l?.ftpW || DEFAULT_PROFILE.ftp,
+      maxHr: l?.maxHrBpm || DEFAULT_PROFILE.maxHr,
+    });
   });
+  protected readonly showMap = signal(false);
+  protected readonly mapDots = computed(() => {
+    const r = this.road();
+    return r ? [{ ...positionAt(r.points, this.distance()), color: 'var(--color-go)', r: 5 }] : [];
+  });
+  /** As on the riding screen: on a short screen the header and menu hide while riding; a tap on the road shows them. */
+  protected readonly showTop = signal(false);
+  private readonly focus = computed(() => !!this.live()?.running && !this.showTop() && !this.lost());
 
   constructor() {
     keepAwake();
+    const root = inject(DOCUMENT).documentElement;
+    effect(() => root.toggleAttribute('data-focus', this.focus()));
+    inject(DestroyRef).onDestroy(() => root.removeAttribute('data-focus'));
     timer(0, 500)
       .pipe(
         // undefined: no answer. null: nobody is riding.
@@ -168,6 +199,11 @@ export class Follow {
     };
     frame = requestAnimationFrame(draw);
     inject(DestroyRef).onDestroy(() => cancelAnimationFrame(frame));
+  }
+
+  protected toggleRun(running: boolean): void {
+    this.showTop.set(false);
+    this.send(running ? 'pause' : 'resume');
   }
 
   /** The riding screen does it within a second, and the new gear or state comes back like the rest. */

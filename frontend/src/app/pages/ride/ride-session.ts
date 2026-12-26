@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, ElementRef, computed, effect, inject, input, isDevMode, LOCALE_ID, signal, untracked, viewChild } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
-import { LucideChevronDown, LucideChevronUp, LucideLayers, LucideMap, LucideMerge, LucidePause, LucidePlay, LucideUsers, LucideX } from '@lucide/angular';
+import { LucideLayers, LucideMap, LucideMerge, LucidePause, LucidePlay, LucideUsers, LucideX } from '@lucide/angular';
 import { ask } from '@core/ui/confirm';
 import { keepAwake } from '@core/ui/keep-awake';
 
@@ -10,13 +10,14 @@ import { map, timeout } from 'rxjs';
 import { CurrentUser } from '@core/auth/current-user';
 import { ElevationChart } from '../routes/elevation-chart';
 import { RouteOutline } from '../routes/route-outline';
-import { BANDS, bandOf, gradeAt, indexAt, km, percent, Point, saveRouteSpeed, shortDuration } from '../routes/route-data';
-import { clock, GEARS, HR_ZONES, loadGhostChoice, loadProfile, loadRideInProgress, saveGhostChoice, loadSamples, mergeSteps, saveRideInProgress, saveSamples, NEUTRAL_GEAR, POWER_ZONES, Sample, Step, step, stepSamples, stepsOf, trainerGrade, zoneOf } from './ride-physics';
+import { gradeAt, indexAt, km, Point, saveRouteSpeed, shortDuration } from '../routes/route-data';
+import { GEARS, loadGhostChoice, loadProfile, loadRideInProgress, saveGhostChoice, loadSamples, mergeSteps, saveRideInProgress, saveSamples, NEUTRAL_GEAR, Sample, Step, step, stepSamples, stepsOf, trainerGrade } from './ride-physics';
 import { RoadView, positionAt } from './road-view';
 import { RideExport, StepExport } from '../rides/ride-export';
 import { DatePipe, formatDate } from '@angular/common';
 import { SensorKind, Sensors } from './trainer';
 import { SensorStatus } from './devices';
+import { hudOf, LivePanel } from './live-panel';
 import { SCREEN_ID } from './live-ride';
 import { GHOST_COLOR, RIVAL_COLORS, Rival, ghostDistance } from './rivals';
 
@@ -36,7 +37,7 @@ const LOST: Record<SensorKind, string> = {
 @Component({
   selector: 'app-ride-session',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink, RoadView, ElevationChart, SensorStatus, LucidePlay, LucidePause, LucideLayers, LucideMerge, RideExport, LucideChevronUp, LucideChevronDown, LucideUsers, LucideX, LucideMap, RouteOutline],
+  imports: [DatePipe, RouterLink, RoadView, ElevationChart, SensorStatus, LucidePlay, LucidePause, LucideLayers, LucideMerge, RideExport, LivePanel, LucideUsers, LucideX, LucideMap, RouteOutline],
   host: { '(window:keydown)': 'onKey($event)' },
   template: `
     @if (route.error()) {
@@ -100,10 +101,10 @@ const LOST: Record<SensorKind, string> = {
         <!-- short: a phone on its side keeps the numbers beside the road, not below the screen. -->
         <div class="grid gap-3 lg:grid-cols-[1fr_20rem] short:h-[calc(100dvh-1rem)] short:grid-cols-[1fr_18rem] short:gap-2">
           <!-- On a phone on its side, a tap on the road brings the header and menu back while riding. -->
-          <div class="relative h-72 sm:h-80 lg:h-auto lg:min-h-80 short:h-auto short:min-h-0">
+          <div class="relative h-[max(8rem,calc(100dvh-37rem))] sm:h-80 lg:h-auto lg:min-h-80 short:h-auto short:min-h-0">
             @if (running()) {
               <button type="button" class="absolute inset-0 z-10 hidden short:block" [attr.aria-label]="showTop() ? 'Hide the controls' : 'Show the controls'" (click)="showTop.update((v) => !v)">
-                <span class="absolute top-2 left-2 hidden min-h-11 items-center rounded-full border border-line bg-surface/80 px-3.5 text-sm text-ink-muted short:in-data-focus:inline-flex">Controls</span>
+                <span class="absolute top-3 left-16 hidden min-h-11 items-center rounded-full border border-line bg-surface/80 px-3.5 text-sm text-ink-muted short:in-data-focus:inline-flex">Controls</span>
               </button>
             }
             @if (showMap()) {
@@ -138,78 +139,7 @@ const LOST: Record<SensorKind, string> = {
             }
           </div>
 
-          <section class="live flex flex-col overflow-hidden rounded-2xl border border-line bg-surface short:min-h-0 short:overflow-y-auto" aria-label="Live numbers">
-            <div class="relative px-4 pt-3 pb-3">
-              <div class="absolute inset-0 opacity-15 transition-colors duration-700" [style.background]="'linear-gradient(135deg, ' + h.pz.color + ', transparent 70%)'"></div>
-              <p class="relative flex items-center justify-between text-sm text-ink-muted">
-                Power
-                <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold text-ground" [style.background]="h.pz.color">Z{{ h.pz.n }} {{ h.pz.name }}</span>
-              </p>
-              <p class="relative font-display text-7xl leading-none font-semibold tabular-nums">{{ h.power }}<span class="ml-1 text-3xl text-ink-muted">W</span></p>
-              <ol class="relative mt-3 flex gap-1" aria-hidden="true">
-                @for (z of powerZones; track z.n) {
-                  <li class="h-1.5 flex-1 rounded-full transition-opacity" [style.background]="z.color" [style.opacity]="z.n === h.pz.n ? 1 : 0.18"></li>
-                }
-              </ol>
-              <p class="relative mt-1 text-sm text-ink-muted tabular-nums">{{ h.powerPct }} % of FTP</p>
-            </div>
-
-            <dl class="grid grid-cols-3 divide-x divide-line border-y border-line">
-              <div class="px-4 py-3">
-                <dt class="flex items-center gap-1.5 text-sm text-ink-muted">
-                  @if (h.hr) { <span class="size-2 rounded-full" [style.background]="h.hz.color"></span> }HR
-                </dt>
-                <dd class="font-display text-4xl font-semibold tabular-nums">{{ h.hr || '–' }}</dd>
-                <dd class="text-xs text-ink-muted">{{ h.hr ? 'Z' + h.hz.n + ' · ' + h.hrPct + ' %' : 'bpm' }}</dd>
-              </div>
-              <div class="px-4 py-3">
-                <dt class="text-sm text-ink-muted">Cadence</dt>
-                <dd class="font-display text-4xl font-semibold tabular-nums">{{ h.cadence || '–' }}</dd>
-                <dd class="text-xs text-ink-muted">rpm</dd>
-              </div>
-              <div class="px-4 py-3">
-                <dt class="text-sm text-ink-muted">Speed</dt>
-                <dd class="font-display text-4xl font-semibold tabular-nums">{{ h.speed }}</dd>
-                <dd class="text-xs text-ink-muted">km/h · avg {{ h.avg }}</dd>
-              </div>
-            </dl>
-
-            <p class="flex justify-between gap-2 border-b border-line px-4 py-2 text-sm text-ink-muted tabular-nums">
-              <span><span class="font-semibold text-ink">{{ h.done }}</span> km done</span>
-              <span><span class="font-semibold text-ink">{{ h.left }}</span> to go</span>
-              <span>of <span class="font-semibold text-ink">{{ h.total }}</span> · ↗ {{ h.climbed }} m</span>
-            </p>
-
-            <div class="flex items-center gap-4 border-b border-line px-5 py-3">
-              <div class="flex-1">
-                <p class="text-sm text-ink-muted">Grade</p>
-                <p class="font-display text-4xl font-semibold tabular-nums" [style.color]="h.gradeColor">{{ h.grade }}<span class="ml-1 text-2xl text-ink-muted">%</span></p>
-              </div>
-              <div class="text-right">
-                <p class="text-sm text-ink-muted">Time</p>
-                <p class="font-display text-4xl font-semibold tabular-nums">{{ h.time }}</p>
-              </div>
-            </div>
-
-            <div class="mt-auto flex items-stretch gap-2 p-3">
-              <button type="button" class="shift" aria-label="Easier gear" [disabled]="gear() <= 1" (click)="shift(-1)">
-                <svg lucideChevronDown class="size-7" aria-hidden="true"></svg>
-              </button>
-              <div class="flex-1 text-center">
-                <p class="text-xs text-ink-muted">Gear <span class="hidden md:inline">· ↑ ↓</span></p>
-                <p class="font-display text-4xl leading-none font-semibold tabular-nums" aria-live="polite">{{ gear() }}</p>
-                <ol class="mx-auto mt-1.5 flex max-w-40 gap-0.5" aria-hidden="true">
-                  @for (g of gearSteps; track g) {
-                    <li class="h-1 flex-1 rounded-full" [class.bg-go]="g <= gear()" [class.bg-raised]="g > gear()"></li>
-                  }
-                </ol>
-                @if (h.trainerGrade !== null) { <p class="mt-1 text-xs text-ink-muted">trainer {{ h.trainerGrade }} %</p> }
-              </div>
-              <button type="button" class="shift" aria-label="Harder gear" [disabled]="gear() >= gears" (click)="shift(1)">
-                <svg lucideChevronUp class="size-7" aria-hidden="true"></svg>
-              </button>
-            </div>
-          </section>
+          <app-live-panel [hud]="h" [gear]="gear()" (shift)="shift($event)" />
         </div>
 
         <!-- Without a trainer, a set power stands in: for trying the app while developing it. -->
@@ -325,16 +255,6 @@ const LOST: Record<SensorKind, string> = {
     }
   `,
   styles: `
-    /* A phone on its side: the live numbers fit beside the road without scrolling. */
-    @media (max-height: 480px) {
-      .live .text-7xl { font-size: 2.5rem; }
-      .live .mt-3 { margin-top: 0.375rem; }
-      .live .size-7 { width: 1.25rem; height: 1.25rem; }
-      .live .text-4xl { font-size: 1.75rem; }
-      .live .py-3 { padding-block: 0.375rem; }
-      .live .pt-3 { padding-top: 0.5rem; }
-      .live .p-3 { padding: 0.5rem; }
-    }
     /* The countdown, over the road and the rider: each number pops in and fades as the next comes. */
     .countdown {
       font-size: clamp(7rem, 30vh, 15rem); font-weight: 700; line-height: 1; letter-spacing: -0.02em;
@@ -357,13 +277,6 @@ const LOST: Record<SensorKind, string> = {
       border-radius: 9999px; color: var(--color-ink-muted); transition: background 0.15s, color 0.15s;
     }
     .merge:hover { background: var(--color-raised); color: var(--color-go); }
-    .shift {
-      display: grid; place-items: center; width: 4.5rem; border-radius: 1rem; background: var(--color-raised);
-      transition: background 0.15s, transform 0.08s;
-    }
-    .shift:hover:not(:disabled) { background: var(--color-line); }
-    .shift:active:not(:disabled) { transform: scale(0.95); }
-    .shift:disabled { opacity: 0.35; }
   `,
 })
 export class RideSession {
@@ -414,7 +327,6 @@ export class RideSession {
     return diff < 0 ? `You beat ${g.riderName}'s ghost by ${shortDuration(-diff)}!` : `${g.riderName}'s ghost was ${shortDuration(diff)} faster.`;
   });
   protected readonly sensors = inject(Sensors);
-  protected readonly gears = GEARS;
   protected readonly profile = loadProfile();
   protected readonly place = signal<{ street: string; area: string } | null>(null);
   private placeAt = -Infinity;
@@ -472,37 +384,24 @@ export class RideSession {
   protected readonly legCadence = computed(() => (this.running() ? this.cadence() || (this.speed() > 0.5 && this.sensors.state.cadence() !== 'on' ? 85 : 0) : 0));
   protected readonly avgSpeed = computed(() => (this.elapsed() > 0 ? (this.distance() / this.elapsed()) * 3.6 : 0));
 
-  protected readonly powerZones = POWER_ZONES;
-  protected readonly gearSteps = Array.from({ length: GEARS }, (_, i) => i + 1);
-
   /** Everything the instrument panel reads, worked out once per change. */
-  protected readonly hud = computed(() => {
-    const r = this.route.value();
-    const p = this.running() ? this.power3s() : 0;
-    const hr = this.heartRate();
-    const g = this.grade();
-    const total = r?.distanceM || 1;
-    return {
-      power: Math.round(p),
-      powerPct: Math.round((p / this.profile.ftp) * 100),
-      pz: zoneOf(POWER_ZONES, p, this.profile.ftp),
-      hr,
-      hrPct: Math.round((hr / this.profile.maxHr) * 100),
-      hz: zoneOf(HR_ZONES, hr, this.profile.maxHr),
-      cadence: Math.round(this.cadence()),
-      speed: (this.running() ? this.speed() * 3.6 : 0).toFixed(1),
-      avg: this.avgSpeed().toFixed(1),
-      grade: percent(g),
-      gradeColor: BANDS[bandOf(g)].color,
-      trainerGrade: this.gear() === NEUTRAL_GEAR ? null : percent(trainerGrade(g, this.gear())),
-      time: clock(this.elapsed()),
-      done: km(this.distance()),
-      total: km(total),
-      left: km(Math.max(0, total - this.distance())),
-      climbed: Math.round(this.climbed()),
-      progress: Math.min(100, (this.distance() / total) * 100),
-    };
-  });
+  protected readonly hud = computed(() =>
+    hudOf({
+      total: this.route.value()?.distanceM ?? 0,
+      grade: this.grade(),
+      running: this.running(),
+      power: this.power3s(),
+      heartRate: this.heartRate(),
+      cadence: this.cadence(),
+      speed: this.speed(),
+      gear: this.gear(),
+      distance: this.distance(),
+      elapsed: this.elapsed(),
+      climbed: this.climbed(),
+      ftp: this.profile.ftp,
+      maxHr: this.profile.maxHr,
+    }),
+  );
 
   /** While riding on a short screen the header and menu hide; a tap on the road shows them. */
   protected readonly showTop = signal(false);
@@ -714,11 +613,15 @@ export class RideSession {
         routeName: r.name,
         distanceM: this.distance(),
         elapsedS: this.elapsed(),
+        climbedM: this.climbed(),
         speedMs: this.speed(),
         powerW: this.power3s(),
         cadenceRpm: this.cadence(),
         heartRateBpm: this.heartRate(),
         gear: this.gear(),
+        step: this.part(),
+        ftpW: this.profile.ftp,
+        maxHrBpm: this.profile.maxHr,
         trainer: this.trainerName() !== null,
         canStart: !this.waitingForGroup() || this.canStartGroup(),
         running: this.running(),

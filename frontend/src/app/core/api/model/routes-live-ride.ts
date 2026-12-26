@@ -19,11 +19,17 @@ export interface RoutesLiveRide {
      * CanStart is false in a group ride until its host starts it.
      */
     canStart: boolean;
+    climbedM: number;
     distanceM: number;
     elapsedS: number;
     finished: boolean;
+    /**
+     * FtpW and MaxHrBpm are the rider\'s, kept on the riding screen, for the zones.
+     */
+    ftpW: number;
     gear: number;
     heartRateBpm: number;
+    maxHrBpm: number;
     powerW: number;
     routeId: string;
     routeName: string;
@@ -36,6 +42,10 @@ export interface RoutesLiveRide {
      */
     screenId: string;
     speedMs: number;
+    /**
+     * Step grows at each pause, from 1.
+     */
+    step: number;
     /**
      * Trainer is true while a trainer is paired to this screen.
      */

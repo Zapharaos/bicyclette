@@ -28,6 +28,12 @@ type LiveRideInput struct {
 	CadenceRpm   float64   `json:"cadenceRpm" validate:"required"`
 	HeartRateBpm float64   `json:"heartRateBpm" validate:"required"`
 	Gear         int       `json:"gear" validate:"required"`
+	ClimbedM     float64   `json:"climbedM" validate:"required"`
+	// Step grows at each pause, from 1.
+	Step int `json:"step" validate:"required"`
+	// FtpW and MaxHrBpm are the rider's, kept on the riding screen, for the zones.
+	FtpW     float64 `json:"ftpW" validate:"required"`
+	MaxHrBpm float64 `json:"maxHrBpm" validate:"required"`
 	// Trainer is true while a trainer is paired to this screen.
 	Trainer bool `json:"trainer" validate:"required"`
 	// CanStart is false in a group ride until its host starts it.
@@ -67,7 +73,7 @@ type LiveCommands struct {
 const maxLiveActions = 20
 
 func (in LiveRideInput) valid() bool {
-	for _, v := range []float64{in.DistanceM, in.ElapsedS, in.SpeedMs, in.PowerW, in.CadenceRpm, in.HeartRateBpm, float64(in.Gear)} {
+	for _, v := range []float64{in.DistanceM, in.ElapsedS, in.SpeedMs, in.PowerW, in.CadenceRpm, in.HeartRateBpm, float64(in.Gear), in.ClimbedM, float64(in.Step), in.FtpW, in.MaxHrBpm} {
 		if v < 0 || v > 1e7 {
 			return false
 		}

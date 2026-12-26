@@ -7,7 +7,7 @@ import { BASE_PATH, RoutesLiveRide } from '@core/api';
 import { Follow, followedDistance } from './follow';
 import { JoinRide, SCREEN_ID } from './live-ride';
 
-const live: RoutesLiveRide = { screenId: 'pc', routeId: 'r1', routeName: 'Col', trainer: false, canStart: true, distanceM: 1000, elapsedS: 125, speedMs: 10, powerW: 210, cadenceRpm: 88, heartRateBpm: 140, gear: 7, running: true, finished: false, ageS: 0.5 };
+const live: RoutesLiveRide = { screenId: 'pc', routeId: 'r1', routeName: 'Col', trainer: false, canStart: true, distanceM: 1000, elapsedS: 125, climbedM: 12, step: 1, ftpW: 250, maxHrBpm: 190, speedMs: 10, powerW: 210, cadenceRpm: 88, heartRateBpm: 140, gear: 7, running: true, finished: false, ageS: 0.5 };
 
 function setup<T>(component: new () => T) {
   TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }] });
@@ -44,6 +44,7 @@ describe('following a ride', () => {
     fixture.detectChanges();
     expect(el.textContent).toContain('36.0');
     expect(el.textContent).toContain('2:05');
+    expect(el.textContent).toContain('84 % of FTP'); // of the riding screen's FTP
     expect(el.textContent).toContain('The road could not be loaded');
 
     el.querySelector<HTMLButtonElement>('[aria-label="Harder gear"]')!.click();
