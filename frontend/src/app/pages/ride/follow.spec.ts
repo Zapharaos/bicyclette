@@ -87,6 +87,41 @@ describe('following a ride', () => {
     expect(http.expectOne('/api/v1/rides/live/commands').request.body).toEqual({ action: 'resume' });
   });
 
+  it('starts a group ride for its host, and makes the others wait', async () => {
+    const { fixture, http, el } = setup(Follow);
+    const lobby = { ...live, distanceM: 0, elapsedS: 0, running: false, rivals: [{ id: 'b', name: 'Bob', distance: 0, ghost: false, moving: false, color: 'red' }] };
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/v1/rides/live?follow=true').flush(lobby);
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Start the group ride');
+    await vi.advanceTimersByTimeAsync(500);
+    http.expectOne('/api/v1/rides/live?follow=true').flush({ ...lobby, canStart: false });
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Waiting for the host');
+    expect(el.textContent).not.toContain('Start the group ride');
+  });
+
+  it('keeps the controls shown after a tap on the road, until the ride pauses or starts', async () => {
+    const { fixture, http, el } = setup(Follow);
+    const hidden = () => document.documentElement.hasAttribute('data-focus');
+    const update = async (l: Partial<RoutesLiveRide>) => {
+      await vi.advanceTimersByTimeAsync(500);
+      http.expectOne('/api/v1/rides/live?follow=true').flush({ ...live, ...l });
+      fixture.detectChanges();
+    };
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/v1/rides/live?follow=true').flush(live);
+    fixture.detectChanges();
+    expect(hidden()).toBe(true);
+    el.querySelector<HTMLButtonElement>('[aria-label="Show the controls"]')!.click();
+    fixture.detectChanges();
+    await update({ distanceM: 1010 });
+    expect(hidden()).toBe(false);
+    await update({ running: false });
+    await update({ running: true });
+    expect(hidden()).toBe(true);
+  });
+
   it('offers to join a ride on another screen, not one on this screen or one just left', async () => {
     const { fixture, http, el } = setup(JoinRide);
     const answer = async (l: RoutesLiveRide) => {

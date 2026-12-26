@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, ElementRef, computed, effect, inject, input, isDevMode, LOCALE_ID, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, isDevMode, LOCALE_ID, signal, untracked, viewChild } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
-import { LucideLayers, LucideMap, LucideMerge, LucidePause, LucidePlay, LucideUsers, LucideX } from '@lucide/angular';
+import { LucideMerge, LucideUsers, LucideX } from '@lucide/angular';
 import { ask } from '@core/ui/confirm';
 import { keepAwake } from '@core/ui/keep-awake';
 
@@ -9,16 +9,15 @@ import { FriendsService, GroupRidesService, GroupridesState, RidesService, Route
 import { map, timeout } from 'rxjs';
 import { CurrentUser } from '@core/auth/current-user';
 import { ElevationChart } from '../routes/elevation-chart';
-import { RouteOutline } from '../routes/route-outline';
 import { gradeAt, indexAt, km, Point, saveRouteSpeed, shortDuration } from '../routes/route-data';
 import { GEARS, loadGhostChoice, loadProfile, loadRideInProgress, saveGhostChoice, loadSamples, mergeSteps, saveRideInProgress, saveSamples, NEUTRAL_GEAR, Sample, Step, step, stepSamples, stepsOf, trainerGrade } from './ride-physics';
-import { RoadView, positionAt } from './road-view';
+import { positionAt } from './road-view';
 import { RideExport, StepExport } from '../rides/ride-export';
 import { DatePipe, formatDate } from '@angular/common';
 import { SensorKind, Sensors } from './trainer';
 import { SensorStatus } from './devices';
-import { hudOf, LivePanel } from './live-panel';
 import { SCREEN_ID } from './live-ride';
+import { RideNumbers, RideView } from './ride-view';
 import { GHOST_COLOR, RIVAL_COLORS, Rival, ghostDistance } from './rivals';
 
 /** Live numbers refresh this often; physics uses the real time between ticks. */
@@ -39,110 +38,37 @@ const LOST: Record<SensorKind, string> = {
 @Component({
   selector: 'app-ride-session',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink, RoadView, ElevationChart, SensorStatus, LucidePlay, LucidePause, LucideLayers, LucideMerge, RideExport, LivePanel, LucideUsers, LucideX, LucideMap, RouteOutline],
+  imports: [DatePipe, RouterLink, RideView, ElevationChart, SensorStatus, LucideMerge, RideExport, LucideUsers, LucideX],
   host: { '(window:keydown)': 'onKey($event)' },
   template: `
     @if (route.error()) {
       <p class="m-6 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">This route could not be loaded. <a routerLink="/routes" class="underline">Choose another</a>.</p>
     }
     @if (route.value(); as r) {
-      @let h = hud();
-      <main class="mx-auto flex max-w-6xl flex-col gap-3 p-3 md:p-5 short:gap-2 short:p-2">
-        <header class="flex flex-wrap items-center gap-2 short:in-data-focus:hidden">
-          <div class="mr-auto min-w-0">
-            <h1 class="truncate font-display text-2xl font-semibold uppercase leading-tight">{{ r.name }}</h1>
-          </div>
-          @if (part() > 1) {
-            <span class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-go/60 px-3.5 text-sm font-medium text-go" title="Each pause starts a new step. See the steps below the ride.">
-              <svg lucideLayers class="size-4" aria-hidden="true"></svg>Step {{ part() }}
-            </span>
-          }
-          @if (!elapsed() && !finished()) {
-            <button type="button" class="relative grid size-11 place-items-center rounded-full border border-line text-ink-muted hover:bg-raised hover:text-ink" (click)="openOptions()" aria-haspopup="dialog" aria-label="Ghost and friends" title="Ghost and friends">
-              <svg lucideUsers class="size-5" aria-hidden="true"></svg>
-              @if (ghost() || group()) { <span class="absolute top-1 right-1 size-2.5 rounded-full bg-go" aria-hidden="true"></span> }
-            </button>
-          }
-          @if (sensors.available) {
-            <app-sensor-status />
-          }
-          <div class="flex basis-full gap-2 sm:basis-auto">
-            <!-- Ending is for a paused or finished ride: no End button to hit by mistake while riding. -->
-            @if (saving() || finished() || (elapsed() >= 1 && !running())) {
-              <button type="button" class="btn-quiet flex-1 justify-center disabled:opacity-50 sm:flex-none" [disabled]="saving()" (click)="end(r.id)">{{ saving() ? 'Saving…' : 'End' }}</button>
-            }
-            @if (waitingForGroup()) {
-              @if (canStartGroup()) {
-                <button type="button" class="btn-go flex-1 justify-center sm:flex-none" (click)="startGroup()">Start the group ride</button>
-              } @else {
-                <span class="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-line px-5 text-ink-muted tabular-nums sm:flex-none" role="status">{{ countdown() === null ? 'Waiting for the host' : 'Starting in ' + countdown() + ' s' }}</span>
-              }
-            } @else if (!finished()) {
-              <button type="button" class="btn-go flex-1 justify-center gap-2 sm:min-w-32 sm:flex-none" (click)="toggleRun()">
-                @if (running()) { <svg lucidePause class="size-5" aria-hidden="true"></svg> Pause } @else { <svg lucidePlay class="size-5" aria-hidden="true"></svg> {{ elapsed() ? 'Resume' : 'Start' }} }
-              </button>
-            }
-          </div>
-        </header>
-
-        <div class="relative h-1.5 shrink-0 rounded-full bg-raised short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="h.progress" aria-valuemin="0" aria-valuemax="100">
-          <div class="h-full rounded-full bg-go transition-[width] duration-300" [style.width.%]="h.progress"></div>
-          @for (x of rivals(); track x.id) {
-            <span class="absolute top-1/2 size-3 -translate-1/2 rounded-full border-2 border-ground transition-[left] duration-300" [style.background]="x.color" [style.left.%]="(x.distance / (r.distanceM || 1)) * 100" [title]="x.name"></span>
-          }
-        </div>
-
+      <app-ride-view
+        [name]="r.name" [route]="r" [numbers]="numbers()" [distance]="smoothDistance()" [legs]="legCadence()" [rivals]="rivals()" [step]="part()" [finished]="finished()"
+        [trainer]="!!trainerName()" [start]="waitingForGroup() ? (canStartGroup() ? 'host' : 'waiting') : 'ready'" [countdown]="countdown()"
+        [note]="elapsed() ? 'Resuming starts step ' + (part() + 1) + '. You can merge it back below.' : setup()"
+        [problem]="problem()" [busy]="saving()" [place]="place()" [full]="profile.fullRoad"
+        (startPause)="waitingForGroup() ? startGroup() : toggleRun()" (end)="end(r.id)" (shift)="shift($event)"
+      >
+        @if (!elapsed() && !finished()) {
+          <button header type="button" class="relative grid size-11 place-items-center rounded-full border border-line text-ink-muted hover:bg-raised hover:text-ink" (click)="openOptions()" aria-haspopup="dialog" aria-label="Ghost and friends" title="Ghost and friends">
+            <svg lucideUsers class="size-5" aria-hidden="true"></svg>
+            @if (ghost() || group()) { <span class="absolute top-1 right-1 size-2.5 rounded-full bg-go" aria-hidden="true"></span> }
+          </button>
+        }
+        @if (sensors.available) {
+          <app-sensor-status header />
+        }
         @if (ghostResult(); as res) {
-          <p class="rounded-xl border border-go/60 bg-go/10 px-4 py-2 font-medium" role="status">{{ res }}</p>
+          <p notice class="rounded-xl border border-go/60 bg-go/10 px-4 py-2 font-medium" role="status">{{ res }}</p>
         }
-
-        @if (problem()) {
-          <p class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-2" role="alert">{{ problem() }}</p>
-        }
-
-        <!-- short: a phone on its side keeps the numbers beside the road, not below the screen. -->
-        <div class="grid gap-3 lg:grid-cols-[1fr_20rem] short:h-[calc(100dvh-1rem)] short:grid-cols-[1fr_18rem] short:gap-2">
-          <!-- On a phone on its side, a tap on the road brings the header and menu back while riding. -->
-          <div class="relative h-[max(8rem,calc(100dvh-37rem))] sm:h-80 lg:h-auto lg:min-h-80 short:h-auto short:min-h-0">
-            @if (running()) {
-              <button type="button" class="absolute inset-0 z-10 hidden short:block" [attr.aria-label]="showTop() ? 'Hide the controls' : 'Show the controls'" (click)="showTop.update((v) => !v)">
-                <span class="absolute top-3 left-16 hidden min-h-11 items-center rounded-full border border-line bg-surface/80 px-3.5 text-sm text-ink-muted short:in-data-focus:inline-flex">Controls</span>
-              </button>
-            }
-            @if (showMap()) {
-              <div class="absolute inset-0 rounded-2xl border border-line bg-ground p-6" role="img" aria-label="The whole route, with everyone on it"><app-route-outline [preview]="r.preview" [dots]="mapDots()" /></div>
-            } @else {
-              <app-road-view class="absolute inset-0" [points]="r.points" [distance]="smoothDistance()" [cadence]="legCadence()" [speed]="speed()" [place]="place()" [full]="profile.fullRoad" [others]="rivals()" />
-            }
-            @if (!running() && !finished()) {
-              @if (elapsed()) {
-                <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">Paused</p>
-                <p class="pointer-events-none absolute inset-x-0 top-1/3 mt-12 text-center text-ink-muted">Resuming starts step {{ part() + 1 }}. You can merge it back below.</p>
-              } @else if (!countdown()) {
-                <div class="pointer-events-none absolute inset-x-0 top-1/4 text-center">
-                  <p class="font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">{{ waitingForGroup() ? (groupState()?.host ? 'Start when everyone is in' : 'Waiting for the host') : trainerName() ? 'Pedal to start' : 'Press Start' }}</p>
-                  @if (setup(); as line) { <p class="mt-1 text-ink-muted">{{ line }}</p> }
-                </div>
-              }
-            }
-            @if (go(); as n) {
-              <div class="veil pointer-events-none absolute inset-0 z-30 grid place-items-center overflow-hidden rounded-2xl border border-line bg-ground/40 backdrop-blur-[3px]" aria-live="assertive">
-                @for (k of [n]; track k) { <span class="countdown font-display">{{ k }}</span> }
-              </div>
-            }
-            <!-- Close up on the road, or the whole route with everyone on it. -->
-            <div class="absolute top-3 left-3 z-20">
-              <button type="button" class="grid size-11 place-items-center rounded-full border border-line bg-surface/85 text-ink-muted hover:text-ink" [attr.aria-pressed]="showMap()" [attr.aria-label]="showMap() ? 'Show the road' : 'Show the whole route'" [attr.title]="showMap() ? 'Show the road' : 'Show the whole route'" (click)="toggleMap()">
-                <svg lucideMap class="size-5" aria-hidden="true"></svg>
-              </button>
-            </div>
-            @if (finished()) {
-              <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-go">Finish! Press End to save</p>
-            }
+        @if (go(); as n) {
+          <div road class="veil pointer-events-none absolute inset-0 z-30 grid place-items-center overflow-hidden rounded-2xl border border-line bg-ground/40 backdrop-blur-[3px]" aria-live="assertive">
+            @for (k of [n]; track k) { <span class="countdown font-display">{{ k }}</span> }
           </div>
-
-          <app-live-panel [hud]="h" [gear]="gear()" (shift)="shift($event)" />
-        </div>
+        }
 
         <!-- Without a trainer, a set power stands in: for trying the app while developing it. -->
         @if (!trainerName() && dev) {
@@ -251,7 +177,7 @@ const LOST: Record<SensorKind, string> = {
         <div class="rounded-2xl border border-line bg-surface p-2">
           <app-elevation-chart [points]="r.points" [speed]="avgSpeed()" [cursor]="index()" [riders]="rivals()" />
         </div>
-      </main>
+      </app-ride-view>
     } @else if (!route.error()) {
       <p class="m-6 text-ink-muted">Loading the route…</p>
     }
@@ -386,32 +312,23 @@ export class RideSession {
   protected readonly legCadence = computed(() => (this.running() ? this.cadence() || (this.speed() > 0.5 && this.sensors.state.cadence() !== 'on' ? 85 : 0) : 0));
   protected readonly avgSpeed = computed(() => (this.elapsed() > 0 ? (this.distance() / this.elapsed()) * 3.6 : 0));
 
-  /** Everything the instrument panel reads, worked out once per change. */
-  protected readonly hud = computed(() =>
-    hudOf({
-      total: this.route.value()?.distanceM ?? 0,
-      grade: this.grade(),
-      running: this.running(),
-      power: this.power3s(),
-      heartRate: this.heartRate(),
-      cadence: this.cadence(),
-      speed: this.speed(),
-      gear: this.gear(),
-      distance: this.distance(),
-      elapsed: this.elapsed(),
-      climbed: this.climbed(),
-      ftp: this.profile.ftp,
-      maxHr: this.profile.maxHr,
-    }),
-  );
-
-  /** While riding on a short screen the header and menu hide; a tap on the road shows them. */
-  protected readonly showTop = signal(false);
-  private readonly focus = computed(() => this.running() && !this.showTop());
+  /** What the panel shows, for RideView. */
+  protected readonly numbers = computed<RideNumbers>(() => ({
+    running: this.running(),
+    power: this.power3s(),
+    heartRate: this.heartRate(),
+    cadence: this.cadence(),
+    speed: this.speed(),
+    gear: this.gear(),
+    distance: this.distance(),
+    elapsed: this.elapsed(),
+    climbed: this.climbed(),
+    ftp: this.profile.ftp,
+    maxHr: this.profile.maxHr,
+  }));
 
   constructor() {
     keepAwake();
-    const root = inject(DOCUMENT).documentElement;
     effect(() => {
       if (!this.trainerName()) return untracked(() => this.power.set(0)); // unpaired: the slider takes over from 0
       const p = this.sensors.power();
@@ -423,8 +340,6 @@ export class RideSession {
       const lost = this.sensors.lost();
       if (lost) this.problem.set(LOST[lost]);
     });
-    effect(() => root.toggleAttribute('data-focus', this.focus()));
-    inject(DestroyRef).onDestroy(() => root.removeAttribute('data-focus'));
     const timer = setInterval(() => this.tick(), TICK_MS);
     const groupTimer = setInterval(() => this.shareGroupPosition(), 1000);
     const liveTimer = setInterval(() => this.shareLive(), LIVE_MS);
@@ -548,7 +463,6 @@ export class RideSession {
 
   /** Resuming after a pause starts a new step. */
   protected toggleRun(): void {
-    this.showTop.set(false);
     if (!this.running() && this.samples.at(-1)?.[8] === this.part()) this.part.update((p) => p + 1);
     this.running.set(!this.running());
   }
@@ -695,21 +609,6 @@ export class RideSession {
     const c = this.countdown();
     if (c) return c;
     return c === 0 && this.elapsed() < 1.5 ? 'Go' : null;
-  });
-
-  protected readonly showMap = signal(localStorage.getItem('ride-map') === 'on');
-  protected toggleMap(): void {
-    this.showMap.update((v) => !v);
-    localStorage.setItem('ride-map', this.showMap() ? 'on' : 'off');
-  }
-  protected readonly mapDots = computed(() => {
-    const r = this.route.value();
-    if (!r) return [];
-    const at = (d: number) => positionAt(r.points, d);
-    return [
-      ...this.rivals().map((x) => ({ ...at(x.distance), color: x.color, r: 3.5 })),
-      { ...at(this.smoothDistance()), color: 'var(--color-go)', r: 5 },
-    ];
   });
 
   protected readonly friendQuery = signal('');
