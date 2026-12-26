@@ -22,6 +22,7 @@ type LiveRideInput struct {
 	PowerW       float64   `json:"powerW" validate:"required"`
 	CadenceRpm   float64   `json:"cadenceRpm" validate:"required"`
 	HeartRateBpm float64   `json:"heartRateBpm" validate:"required"`
+	Gear         int       `json:"gear" validate:"required"`
 	// Running is false while paused.
 	Running  bool `json:"running" validate:"required"`
 	Finished bool `json:"finished" validate:"required"`
@@ -38,10 +39,26 @@ type LiveRide struct {
 type liveEntry struct {
 	LiveRideInput
 	at time.Time
+	// actions asked by the other devices, until the riding screen picks them up.
+	actions []string
 }
 
+// LiveCommandInput is a button pressed on a following device.
+type LiveCommandInput struct {
+	// Action is one of easier, harder (gears), pause, resume, end.
+	Action string `json:"action" validate:"required"`
+}
+
+// LiveCommands are the actions asked since the riding screen last shared, oldest first.
+type LiveCommands struct {
+	Actions []string `json:"actions" validate:"required"`
+}
+
+// maxLiveActions waiting: more than anyone presses between two shares.
+const maxLiveActions = 20
+
 func (in LiveRideInput) valid() bool {
-	for _, v := range []float64{in.DistanceM, in.ElapsedS, in.SpeedMs, in.PowerW, in.CadenceRpm, in.HeartRateBpm} {
+	for _, v := range []float64{in.DistanceM, in.ElapsedS, in.SpeedMs, in.PowerW, in.CadenceRpm, in.HeartRateBpm, float64(in.Gear)} {
 		if v < 0 || v > 1e7 {
 			return false
 		}
@@ -49,10 +66,31 @@ func (in LiveRideInput) valid() bool {
 	return in.RouteID != uuid.Nil && !in.StartedAt.IsZero()
 }
 
-func (s *Store) shareLive(userID uuid.UUID, in LiveRideInput, at time.Time) {
+// shareLive keeps the ride and hands over the actions waiting for it, each only once.
+func (s *Store) shareLive(userID uuid.UUID, in LiveRideInput, at time.Time) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.live[userID] = liveEntry{in, at}
+	actions := []string{}
+	if e := s.live[userID]; at.Sub(e.at) <= liveStaleAfter {
+		actions = append(actions, e.actions...)
+	}
+	s.live[userID] = liveEntry{LiveRideInput: in, at: at}
+	return actions
+}
+
+// commandLive answers false when the rider is not riding.
+func (s *Store) commandLive(userID uuid.UUID, action string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.live[userID]
+	if !ok || now.Sub(e.at) > liveStaleAfter {
+		return false
+	}
+	if len(e.actions) < maxLiveActions {
+		e.actions = append(e.actions, action)
+		s.live[userID] = e
+	}
+	return true
 }
 
 func (s *Store) endLive(userID uuid.UUID) {
@@ -73,15 +111,16 @@ func (s *Store) liveRide(userID uuid.UUID, now time.Time) (LiveRide, bool) {
 	return LiveRide{LiveRideInput: e.LiveRideInput, AgeS: age.Seconds()}, true
 }
 
-// ShareLiveRide keeps the ride being ridden, for the rider's other devices to follow.
+// ShareLiveRide keeps the ride being ridden, for the rider's other devices to follow, and answers what they asked for.
 //
 //	@Id			ShareLiveRide
 //	@Summary	Share the ride I am riding with my other devices
 //	@Tags		Rides
 //	@Security	Bearer
 //	@Accept		json
+//	@Produce	json
 //	@Param		ride	body	LiveRideInput	true	"The ride right now"
-//	@Success	204
+//	@Success	200	{object}	LiveCommands
 //	@Failure	400	"Invalid ride"
 //	@Router		/api/v1/rides/live [put]
 func (s *Store) ShareLiveRide(w http.ResponseWriter, r *http.Request) {
@@ -91,7 +130,38 @@ func (s *Store) ShareLiveRide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID, _ := auth.UserID(r.Context())
-	s.shareLive(userID, in, time.Now())
+	writeJSON(w, LiveCommands{Actions: s.shareLive(userID, in, time.Now())})
+}
+
+// CommandLiveRide passes a button pressed on a following device to the screen riding.
+//
+//	@Id			CommandLiveRide
+//	@Summary	Control the ride I am riding on another device
+//	@Tags		Rides
+//	@Security	Bearer
+//	@Accept		json
+//	@Param		command	body	LiveCommandInput	true	"easier, harder, pause, resume or end"
+//	@Success	204
+//	@Failure	400	"Unknown action"
+//	@Failure	404	"Not riding"
+//	@Router		/api/v1/rides/live/commands [post]
+func (s *Store) CommandLiveRide(w http.ResponseWriter, r *http.Request) {
+	var in LiveCommandInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	switch in.Action {
+	case "easier", "harder", "pause", "resume", "end":
+	default:
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	userID, _ := auth.UserID(r.Context())
+	if !s.commandLive(userID, in.Action, time.Now()) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

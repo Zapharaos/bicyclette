@@ -23,6 +23,8 @@ import { GHOST_COLOR, RIVAL_COLORS, Rival, ghostDistance } from './rivals';
 const TICK_MS = 250;
 /** Samples go to storage this often, not every tick: a long ride's list is large. */
 const SAVE_SAMPLES_MS = 10_000;
+/** The ride is shared with the other devices this often; their gear changes and pauses come back in the answer. */
+const LIVE_MS = 500;
 
 const LOST: Record<SensorKind, string> = {
   trainer: 'The trainer dropped out and could not reconnect. Wake it up and connect it again.',
@@ -521,10 +523,9 @@ export class RideSession {
     effect(() => root.toggleAttribute('data-focus', this.focus()));
     inject(DestroyRef).onDestroy(() => root.removeAttribute('data-focus'));
     const timer = setInterval(() => this.tick(), TICK_MS);
-    const groupTimer = setInterval(() => {
-      this.shareGroupPosition();
-      this.shareLive();
-    }, 1000);
+    const groupTimer = setInterval(() => this.shareGroupPosition(), 1000);
+    const liveTimer = setInterval(() => this.shareLive(), LIVE_MS);
+    inject(DestroyRef).onDestroy(() => clearInterval(liveTimer));
     inject(DestroyRef).onDestroy(() => clearInterval(groupTimer));
     let frame = 0;
     const draw = () => {
@@ -700,14 +701,13 @@ export class RideSession {
   private liveShared = false;
   private liveBusy = false;
 
-  /** Once a second: share the ride with the rider's other devices, from its first pedal stroke here to its end. */
+  /** Shares the ride with the rider's other devices, from its first pedal stroke here to its end, and does what they ask. */
   private shareLive(): void {
     // Only a screen that rode: opening the same route on a second device must not replace the ride.
     this.liveShared ||= this.running();
     const r = this.route.value();
     if (!r || !this.startedAt || !this.liveShared || this.liveBusy || this.saving()) return;
     this.liveBusy = true;
-    const done = () => (this.liveBusy = false); // a dropped request: the next second tries again
     this.rides
       .shareLiveRide({
         routeId: r.id,
@@ -718,11 +718,27 @@ export class RideSession {
         powerW: this.power3s(),
         cadenceRpm: this.cadence(),
         heartRateBpm: this.heartRate(),
+        gear: this.gear(),
         running: this.running(),
         finished: this.finished(),
       })
       .pipe(timeout(5000))
-      .subscribe({ next: done, error: done });
+      .subscribe({
+        next: ({ actions }) => {
+          this.liveBusy = false;
+          for (const a of actions) this.obey(a, r.id);
+        },
+        error: () => (this.liveBusy = false), // a dropped request: the next one tries again
+      });
+  }
+
+  /** A button pressed on a following device; one that no longer applies (paused twice, say) does nothing. */
+  private obey(action: string, routeId: string): void {
+    if (action === 'easier') this.shift(-1);
+    else if (action === 'harder') this.shift(1);
+    else if (action === 'end') {
+      if (!this.running() && this.elapsed() >= 1) void this.end(routeId, true);
+    } else if (!this.finished() && action === (this.running() ? 'pause' : 'resume')) this.toggleRun();
   }
 
   protected startGroup(): void {
@@ -858,8 +874,10 @@ export class RideSession {
     e.preventDefault();
   }
 
-  protected async end(routeId: string): Promise<void> {
-    if (!this.finished() && !(await ask('End this ride and save it? You can then send it to Strava or download it.', 'End and save', 'Keep riding'))) return;
+  /** confirmed: the rider already said yes, on the following device. */
+  protected async end(routeId: string, confirmed = false): Promise<void> {
+    if (this.saving()) return;
+    if (!confirmed && !this.finished() && !(await ask('End this ride and save it? You can then send it to Strava or download it.', 'End and save', 'Keep riding'))) return;
     this.running.set(false);
     this.saving.set(true);
     const t = this.elapsed();

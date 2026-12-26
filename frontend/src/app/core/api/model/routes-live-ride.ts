@@ -18,6 +18,7 @@ export interface RoutesLiveRide {
     distanceM: number;
     elapsedS: number;
     finished: boolean;
+    gear: number;
     heartRateBpm: number;
     powerW: number;
     routeId: string;

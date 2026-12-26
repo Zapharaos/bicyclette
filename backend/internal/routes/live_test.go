@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -26,6 +27,26 @@ func TestLiveRide(t *testing.T) {
 	s.endLive(ann)
 	if _, ok := s.liveRide(ann, now); ok {
 		t.Fatal("a saved ride is still live")
+	}
+
+	if s.commandLive(ann, "pause", now) {
+		t.Fatal("a command for a ride that is over")
+	}
+	s.shareLive(ann, in, now)
+	s.commandLive(ann, "harder", now)
+	s.commandLive(ann, "pause", now)
+	if s.commandLive(bob, "pause", now) {
+		t.Fatal("bob has no ride to control")
+	}
+	if got := s.shareLive(ann, in, now); !slices.Equal(got, []string{"harder", "pause"}) {
+		t.Fatalf("actions = %v", got)
+	}
+	if got := s.shareLive(ann, in, now); len(got) != 0 {
+		t.Fatalf("actions handed over twice: %v", got)
+	}
+	s.commandLive(ann, "resume", now)
+	if got := s.shareLive(ann, in, now.Add(time.Minute)); len(got) != 0 {
+		t.Fatalf("an old action comes back: %v", got)
 	}
 
 	bad := in

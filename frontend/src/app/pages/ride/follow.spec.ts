@@ -9,7 +9,7 @@ import { Ride } from './ride';
 import { saveRideInProgress } from './ride-physics';
 
 const startedAt = '2026-12-26T10:00:00.120Z';
-const live: RoutesLiveRide = { routeId: 'r1', startedAt, distanceM: 1000, elapsedS: 125, speedMs: 10, powerW: 210, cadenceRpm: 88, heartRateBpm: 140, running: true, finished: false, ageS: 0.5 };
+const live: RoutesLiveRide = { routeId: 'r1', startedAt, distanceM: 1000, elapsedS: 125, speedMs: 10, powerW: 210, cadenceRpm: 88, heartRateBpm: 140, gear: 7, running: true, finished: false, ageS: 0.5 };
 
 function setup<T>(component: new () => T) {
   TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }] });
@@ -47,6 +47,13 @@ describe('following a ride', () => {
     expect(el.textContent).toContain('36.0');
     expect(el.textContent).toContain('2:05');
     expect(el.textContent).toContain('The road could not be loaded');
+
+    el.querySelector<HTMLButtonElement>('[aria-label="Harder gear"]')!.click();
+    const sent = http.expectOne('/api/v1/rides/live/commands');
+    expect(sent.request.body).toEqual({ action: 'harder' });
+    sent.flush(null, { status: 404, statusText: 'Not riding' });
+    fixture.detectChanges();
+    expect(el.textContent).toContain('did not reach the other device');
   });
 
   it('offers to follow a ride from another device, not the one just left on this one', async () => {
@@ -63,5 +70,25 @@ describe('following a ride', () => {
     await vi.advanceTimersByTimeAsync(5000);
     await answer({ ...live, startedAt: '2026-12-26T11:00:00Z' });
     expect(el.textContent).toContain('Riding on another device');
+  });
+});
+
+describe('riding with a follower', () => {
+  it('does what the other device asks, and ignores what no longer applies', async () => {
+    const { RideSession } = await import('./ride-session');
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }] });
+    const fixture = TestBed.createComponent(RideSession);
+    const ride = fixture.componentInstance as unknown as { obey(a: string, id: string): void; gear(): number; running(): boolean; saving(): boolean };
+    ride.obey('harder', 'r1');
+    ride.obey('harder', 'r1');
+    ride.obey('easier', 'r1');
+    expect(ride.gear()).toBe(8);
+    ride.obey('pause', 'r1');
+    expect(ride.running()).toBe(false);
+    ride.obey('resume', 'r1');
+    ride.obey('resume', 'r1');
+    expect(ride.running()).toBe(true);
+    ride.obey('end', 'r1'); // riding: pause first
+    expect(ride.saving()).toBe(false);
   });
 });
