@@ -15,6 +15,10 @@ export interface RoutesLiveRide {
      */
     ageS: number;
     cadenceRpm: number;
+    /**
+     * CanStart is false in a group ride until its host starts it.
+     */
+    canStart: boolean;
     distanceM: number;
     elapsedS: number;
     finished: boolean;
@@ -22,11 +26,19 @@ export interface RoutesLiveRide {
     heartRateBpm: number;
     powerW: number;
     routeId: string;
+    routeName: string;
     /**
-     * Running is false while paused.
+     * Running is false while paused, and before the start (elapsedS is 0 then).
      */
     running: boolean;
+    /**
+     * ScreenID tells the rider\'s screens apart: one of them rides, the others follow it.
+     */
+    screenId: string;
     speedMs: number;
-    startedAt: string;
+    /**
+     * Trainer is true while a trainer is paired to this screen.
+     */
+    trainer: boolean;
 }
 

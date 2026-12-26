@@ -12,10 +12,15 @@ import (
 // liveStaleAfter: a ride whose screen has not posted for this long is no longer being ridden.
 const liveStaleAfter = 15 * time.Second
 
-// LiveRideInput is the ride as the screen riding it shares it, once a second.
+// liveHeldFor: a screen that shared this recently keeps the ride, unless another one has a better claim.
+const liveHeldFor = 5 * time.Second
+
+// LiveRideInput is the ride as the screen riding it shares it, twice a second, from the moment its route is open.
 type LiveRideInput struct {
+	// ScreenID tells the rider's screens apart: one of them rides, the others follow it.
+	ScreenID     string    `json:"screenId" validate:"required"`
 	RouteID      uuid.UUID `json:"routeId" validate:"required"`
-	StartedAt    time.Time `json:"startedAt" validate:"required"`
+	RouteName    string    `json:"routeName" validate:"required"`
 	DistanceM    float64   `json:"distanceM" validate:"required"`
 	ElapsedS     float64   `json:"elapsedS" validate:"required"`
 	SpeedMs      float64   `json:"speedMs" validate:"required"`
@@ -23,7 +28,11 @@ type LiveRideInput struct {
 	CadenceRpm   float64   `json:"cadenceRpm" validate:"required"`
 	HeartRateBpm float64   `json:"heartRateBpm" validate:"required"`
 	Gear         int       `json:"gear" validate:"required"`
-	// Running is false while paused.
+	// Trainer is true while a trainer is paired to this screen.
+	Trainer bool `json:"trainer" validate:"required"`
+	// CanStart is false in a group ride until its host starts it.
+	CanStart bool `json:"canStart" validate:"required"`
+	// Running is false while paused, and before the start (elapsedS is 0 then).
 	Running  bool `json:"running" validate:"required"`
 	Finished bool `json:"finished" validate:"required"`
 }
@@ -45,7 +54,7 @@ type liveEntry struct {
 
 // LiveCommandInput is a button pressed on a following device.
 type LiveCommandInput struct {
-	// Action is one of easier, harder (gears), pause, resume, end.
+	// Action is one of easier, harder (gears), pause, resume (or start), end.
 	Action string `json:"action" validate:"required"`
 }
 
@@ -63,15 +72,32 @@ func (in LiveRideInput) valid() bool {
 			return false
 		}
 	}
-	return in.RouteID != uuid.Nil && !in.StartedAt.IsZero()
+	return in.RouteID != uuid.Nil && in.ScreenID != "" && len(in.ScreenID) <= 64
+}
+
+// claim ranks the rider's screens when several have a route open: the one with the trainer rides, then the one moving.
+func (in LiveRideInput) claim() int {
+	n := 0
+	if in.Trainer {
+		n += 2
+	}
+	if in.Running {
+		n++
+	}
+	return n
 }
 
 // shareLive keeps the ride and hands over the actions waiting for it, each only once.
+// Another screen that already holds the ride keeps it: this one then has nothing to do.
 func (s *Store) shareLive(userID uuid.UUID, in LiveRideInput, at time.Time) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	actions := []string{}
-	if e := s.live[userID]; at.Sub(e.at) <= liveStaleAfter {
+	e := s.live[userID]
+	if e.ScreenID != in.ScreenID && at.Sub(e.at) <= liveHeldFor && in.claim() <= e.claim() {
+		return actions
+	}
+	if e.ScreenID == in.ScreenID && at.Sub(e.at) <= liveStaleAfter {
 		actions = append(actions, e.actions...)
 	}
 	s.live[userID] = liveEntry{LiveRideInput: in, at: at}
@@ -125,7 +151,7 @@ func (s *Store) liveRide(userID uuid.UUID, now time.Time) (LiveRide, bool) {
 //	@Router		/api/v1/rides/live [put]
 func (s *Store) ShareLiveRide(w http.ResponseWriter, r *http.Request) {
 	var in LiveRideInput
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil || !in.valid() {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in); err != nil || !in.valid() {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}

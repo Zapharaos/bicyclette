@@ -30,9 +30,11 @@ export function followedDistance(r: RoutesLiveRide, sinceReceivedS: number): num
       <main class="mx-auto flex max-w-3xl flex-col gap-3 p-3 md:p-5">
         <h1 class="truncate font-display text-2xl leading-tight font-semibold uppercase">{{ road()?.name ?? 'Your ride' }}</h1>
         @if (lost()) {
-          <p class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-2" role="alert">Connection lost, trying again. Your ride goes on on the other device.</p>
+          <p class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-2" role="alert">No news from the other screen, trying again.</p>
         } @else if (l.finished) {
           <p class="rounded-xl border border-go/60 bg-go/10 px-4 py-2 font-medium" role="status">Finish! Press End to save.</p>
+        } @else if (!l.elapsedS && !l.running) {
+          <p class="rounded-xl border border-line bg-surface px-4 py-2" role="status">{{ !l.canStart ? 'In the group, waiting for the host to start.' : l.trainer ? 'Ready: press Start, or just pedal.' : 'Ready: press Start here or on the other screen.' }}</p>
         } @else if (!l.running) {
           <p class="rounded-xl border border-line bg-surface px-4 py-2" role="status">Paused</p>
         }
@@ -65,12 +67,13 @@ export function followedDistance(r: RoutesLiveRide, sinceReceivedS: number): num
           <button type="button" class="grid min-h-16 flex-1 place-items-center rounded-xl bg-raised active:bg-line disabled:opacity-35" aria-label="Easier gear" [disabled]="lost() || l.gear <= 1" (click)="send('easier')"><svg lucideChevronDown class="size-8" aria-hidden="true"></svg></button>
           <p class="w-14 self-center text-center text-xs text-ink-muted">Gear<span class="block font-display text-4xl leading-none font-semibold text-ink tabular-nums" aria-live="polite">{{ l.gear }}</span></p>
           <button type="button" class="grid min-h-16 flex-1 place-items-center rounded-xl bg-raised active:bg-line disabled:opacity-35" aria-label="Harder gear" [disabled]="lost() || l.gear >= gears" (click)="send('harder')"><svg lucideChevronUp class="size-8" aria-hidden="true"></svg></button>
-          @if (!l.running) {
+          @if (!l.running && l.elapsedS >= 1) {
             <button type="button" class="btn-quiet justify-center disabled:opacity-50" [disabled]="lost() || ending()" (click)="end(l.finished)">{{ ending() ? 'Saving…' : 'End' }}</button>
           }
           @if (!l.finished) {
-            <button type="button" class="btn-go justify-center disabled:opacity-50" [disabled]="lost() || ending()" [attr.aria-label]="l.running ? 'Pause' : 'Resume'" (click)="send(l.running ? 'pause' : 'resume')">
+            <button type="button" class="btn-go justify-center disabled:opacity-50" [disabled]="lost() || ending() || !l.canStart" [attr.aria-label]="l.running ? 'Pause' : l.elapsedS ? 'Resume' : null" (click)="send(l.running ? 'pause' : 'resume')">
               @if (l.running) { <svg lucidePause class="size-6" aria-hidden="true"></svg> } @else { <svg lucidePlay class="size-6" aria-hidden="true"></svg> }
+              @if (!l.elapsedS && !l.running) { <span class="ml-2">Start</span> }
             </button>
           }
         </div>
@@ -83,7 +86,7 @@ export function followedDistance(r: RoutesLiveRide, sinceReceivedS: number): num
     } @else {
       <main class="page">
         <h1 class="page-title">Follow your ride</h1>
-        <p class="mt-4 max-w-[52ch] text-ink-muted" role="status">{{ lost() ? 'The server cannot be reached. Trying again…' : 'Nothing to follow yet. Start a ride on the device with your trainer, signed in to the same account: it shows up here by itself.' }}</p>
+        <p class="mt-4 max-w-[52ch] text-ink-muted" role="status">{{ lost() ? 'The server cannot be reached. Trying again…' : 'Nothing to follow yet. Open a route on the device with your trainer, signed in to the same account: it shows up here by itself.' }}</p>
         <a routerLink="/ride" class="btn-quiet mt-6">Back to Ride</a>
       </main>
     }
@@ -154,8 +157,8 @@ export class Follow {
     let frame = 0;
     const draw = () => {
       const since = (performance.now() - this.heardAt) / 1000;
-      this.lost.set(since > LOST_S);
       const l = this.live();
+      this.lost.set(since + (l?.ageS ?? 0) > LOST_S); // our connection, or the riding screen's
       if (l) {
         const target = Math.min(this.road()?.distanceM ?? Infinity, followedDistance(l, since));
         const off = target - this.distance();

@@ -17,6 +17,7 @@ import { RideExport, StepExport } from '../rides/ride-export';
 import { DatePipe, formatDate } from '@angular/common';
 import { SensorKind, Sensors } from './trainer';
 import { SensorStatus } from './devices';
+import { SCREEN_ID } from './live-ride';
 import { GHOST_COLOR, RIVAL_COLORS, Rival, ghostDistance } from './rivals';
 
 /** Live numbers refresh this often; physics uses the real time between ticks. */
@@ -68,7 +69,7 @@ const LOST: Record<SensorKind, string> = {
               <button type="button" class="btn-quiet flex-1 justify-center disabled:opacity-50 sm:flex-none" [disabled]="saving()" (click)="end(r.id)">{{ saving() ? 'Saving…' : 'End' }}</button>
             }
             @if (waitingForGroup()) {
-              @if (groupState()?.host && countdown() === null) {
+              @if (canStartGroup()) {
                 <button type="button" class="btn-go flex-1 justify-center sm:flex-none" (click)="startGroup()">Start the group ride</button>
               } @else {
                 <span class="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-line px-5 text-ink-muted tabular-nums sm:flex-none" role="status">{{ countdown() === null ? 'Waiting for the host' : 'Starting in ' + countdown() + ' s' }}</span>
@@ -391,6 +392,7 @@ export class RideSession {
   /** Before the shared start, nobody's ride starts: not by Start, not by pedalling. */
   protected readonly waitingForGroup = computed(() => !!this.group() && !this.groupOver() && !this.elapsed() && !this.finished() && this.countdown() !== 0);
   private readonly groupOver = signal(false);
+  protected readonly canStartGroup = computed(() => !!this.groupState()?.host && this.countdown() === null);
 
   /** Everyone else on the road: the ghost by the time you have ridden, friends where they are now. */
   protected readonly rivals = computed<Rival[]>(() => {
@@ -698,20 +700,18 @@ export class RideSession {
     });
   }
 
-  private liveShared = false;
   private liveBusy = false;
 
-  /** Shares the ride with the rider's other devices, from its first pedal stroke here to its end, and does what they ask. */
+  /** Shares the ride with the rider's other devices, from its preparation to its end, and does what they ask. */
   private shareLive(): void {
-    // Only a screen that rode: opening the same route on a second device must not replace the ride.
-    this.liveShared ||= this.running();
     const r = this.route.value();
-    if (!r || !this.startedAt || !this.liveShared || this.liveBusy || this.saving()) return;
+    if (!r || !this.restored || this.liveBusy || this.saving()) return;
     this.liveBusy = true;
     this.rides
       .shareLiveRide({
+        screenId: SCREEN_ID,
         routeId: r.id,
-        startedAt: this.startedAt.toISOString(),
+        routeName: r.name,
         distanceM: this.distance(),
         elapsedS: this.elapsed(),
         speedMs: this.speed(),
@@ -719,6 +719,8 @@ export class RideSession {
         cadenceRpm: this.cadence(),
         heartRateBpm: this.heartRate(),
         gear: this.gear(),
+        trainer: this.trainerName() !== null,
+        canStart: !this.waitingForGroup() || this.canStartGroup(),
         running: this.running(),
         finished: this.finished(),
       })
@@ -738,6 +740,8 @@ export class RideSession {
     else if (action === 'harder') this.shift(1);
     else if (action === 'end') {
       if (!this.running() && this.elapsed() >= 1) void this.end(routeId, true);
+    } else if (action === 'resume' && this.waitingForGroup()) {
+      if (this.canStartGroup()) this.startGroup();
     } else if (!this.finished() && action === (this.running() ? 'pause' : 'resume')) this.toggleRun();
   }
 

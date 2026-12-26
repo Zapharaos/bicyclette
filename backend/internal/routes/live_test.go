@@ -11,7 +11,7 @@ import (
 func TestLiveRide(t *testing.T) {
 	s, now := NewStore(nil), time.Now()
 	ann, bob := uuid.New(), uuid.New()
-	in := LiveRideInput{RouteID: uuid.New(), StartedAt: now, DistanceM: 1200, SpeedMs: 8, Running: true}
+	in := LiveRideInput{ScreenID: "pc", RouteID: uuid.New(), DistanceM: 1200, SpeedMs: 8, Running: true}
 
 	s.shareLive(ann, in, now)
 	if v, ok := s.liveRide(ann, now.Add(2*time.Second)); !ok || v.DistanceM != 1200 || v.AgeS != 2 {
@@ -47,6 +47,28 @@ func TestLiveRide(t *testing.T) {
 	s.commandLive(ann, "resume", now)
 	if got := s.shareLive(ann, in, now.Add(time.Minute)); len(got) != 0 {
 		t.Fatalf("an old action comes back: %v", got)
+	}
+
+	// Two screens with a route open: the first holds the ride, unless the other rides or has the trainer.
+	pc, phone := in, in
+	pc.Running, phone.Running, phone.ScreenID = false, false, "phone"
+	holder := func() string { v, _ := s.liveRide(ann, now); return v.ScreenID }
+	s.endLive(ann)
+	s.shareLive(ann, phone, now)
+	s.commandLive(ann, "resume", now)
+	if got := s.shareLive(ann, pc, now); holder() != "phone" || len(got) != 0 {
+		t.Fatalf("a second screen took the ride or its actions: %v", got)
+	}
+	pc.Trainer = true
+	if got := s.shareLive(ann, pc, now); holder() != "pc" || len(got) != 0 {
+		t.Fatalf("the trainer's screen did not take the ride, or took actions meant for the other: %v", got)
+	}
+	phone.Running = true
+	if s.shareLive(ann, phone, now); holder() != "pc" {
+		t.Fatal("the phone took the ride from the trainer's screen")
+	}
+	if s.shareLive(ann, phone, now.Add(liveHeldFor+time.Second)); holder() != "phone" {
+		t.Fatal("a screen that is gone still holds the ride")
 	}
 
 	bad := in

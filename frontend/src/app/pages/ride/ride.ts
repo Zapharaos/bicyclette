@@ -2,9 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { DatePipe } from '@angular/common';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { catchError, exhaustMap, map, of, timeout, timer } from 'rxjs';
 
-import { RidesService, RoutesLiveRide, RoutesService } from '@core/api';
+import { RidesService, RoutesService } from '@core/api';
 import { ask } from '@core/ui/confirm';
 import { RouteOutline } from '../routes/route-outline';
 import { hoursMinutes, km, metres } from '../routes/route-data';
@@ -28,25 +27,6 @@ export class Ride {
   protected readonly routes = rxResource({ stream: () => this.routesApi.listRoutes() });
   protected readonly rides = rxResource({ stream: () => this.ridesApi.listRides() });
   protected readonly unfinished = signal(loadRideInProgress());
-  /** The ride being ridden on another screen: shared every half second, so an older one was just left. */
-  private readonly live = rxResource({
-    stream: () =>
-      timer(0, 3000).pipe(
-        exhaustMap(() => this.ridesApi.getLiveRide().pipe(timeout(5000), catchError(() => of(null)))),
-        // The first answer may still be the ride left a moment ago on this very screen: wait for the next to tell.
-        map((l, i) => (l && l.ageS < 2 && (i > 0 || !this.isMine(l)) ? l : null)),
-      ),
-  });
-  protected readonly elsewhere = computed(() => this.live.value() ?? null);
-  /** The unfinished ride to resume, unless another window of this browser is riding it. */
-  protected readonly paused = computed(() => {
-    const l = this.elsewhere();
-    return l && this.isMine(l) ? null : this.unfinished();
-  });
-  private isMine(l: RoutesLiveRide): boolean {
-    const mine = this.unfinished();
-    return !!mine && Date.parse(mine.startedAt) === Date.parse(l.startedAt);
-  }
   protected readonly km = km;
   protected readonly metres = metres;
   protected readonly hoursMinutes = hoursMinutes;

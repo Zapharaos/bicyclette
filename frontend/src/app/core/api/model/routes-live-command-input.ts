@@ -11,7 +11,7 @@
 
 export interface RoutesLiveCommandInput { 
     /**
-     * Action is one of easier, harder (gears), pause, resume, end.
+     * Action is one of easier, harder (gears), pause, resume (or start), end.
      */
     action: string;
 }

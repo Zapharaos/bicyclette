@@ -5,11 +5,9 @@ import { provideRouter } from '@angular/router';
 
 import { BASE_PATH, RoutesLiveRide } from '@core/api';
 import { Follow, followedDistance } from './follow';
-import { Ride } from './ride';
-import { saveRideInProgress } from './ride-physics';
+import { JoinRide, SCREEN_ID } from './live-ride';
 
-const startedAt = '2026-12-26T10:00:00.120Z';
-const live: RoutesLiveRide = { routeId: 'r1', startedAt, distanceM: 1000, elapsedS: 125, speedMs: 10, powerW: 210, cadenceRpm: 88, heartRateBpm: 140, gear: 7, running: true, finished: false, ageS: 0.5 };
+const live: RoutesLiveRide = { screenId: 'pc', routeId: 'r1', routeName: 'Col', trainer: false, canStart: true, distanceM: 1000, elapsedS: 125, speedMs: 10, powerW: 210, cadenceRpm: 88, heartRateBpm: 140, gear: 7, running: true, finished: false, ageS: 0.5 };
 
 function setup<T>(component: new () => T) {
   TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }] });
@@ -56,27 +54,31 @@ describe('following a ride', () => {
     expect(el.textContent).toContain('did not reach the other device');
   });
 
-  it('offers to join a ride on another screen, not the one just left on this one', async () => {
-    saveRideInProgress({ routeId: 'r1', routeName: 'Col', distance: 1, elapsed: 1, climbed: 0, gear: 7, startedAt, finished: false, sums: { power: 0, cadence: 0, hr: 0, hrTime: 0, maxPower: 0, maxHr: 0 } });
-    const { fixture, http, el } = setup(Ride);
+  it('starts a ride in preparation', async () => {
+    const { fixture, http, el } = setup(Follow);
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/v1/rides/live').flush({ ...live, distanceM: 0, elapsedS: 0, speedMs: 0, running: false });
+    fixture.detectChanges();
+    const buttons = [...el.querySelectorAll('button')];
+    expect(buttons.some((b) => b.textContent?.trim() === 'End')).toBe(false);
+    buttons.find((b) => b.textContent?.trim() === 'Start')!.click();
+    expect(http.expectOne('/api/v1/rides/live/commands').request.body).toEqual({ action: 'resume' });
+  });
+
+  it('offers to join a ride on another screen, not one on this screen or one just left', async () => {
+    const { fixture, http, el } = setup(JoinRide);
     const answer = async (l: RoutesLiveRide) => {
+      await vi.advanceTimersByTimeAsync(3000);
       http.expectOne('/api/v1/rides/live').flush(l);
-      await vi.advanceTimersByTimeAsync(0);
       fixture.detectChanges();
+      return el.textContent;
     };
     await vi.advanceTimersByTimeAsync(0);
-    const same = { ...live, startedAt: '2026-12-26T10:00:00.12Z' }; // Go trims trailing zeros
-    await answer(same);
-    expect(el.textContent).not.toContain('Ride in progress');
-    expect(el.textContent).toContain('Follow and control it here');
-    await vi.advanceTimersByTimeAsync(3000);
-    await answer({ ...same, ageS: 3.2 }); // left: nobody shares it any more
-    expect(el.textContent).not.toContain('Ride in progress');
-    expect(el.textContent).toContain('Resume');
-    await vi.advanceTimersByTimeAsync(3000);
-    await answer(same); // still shared: another window of this browser rides it
-    expect(el.textContent).toContain('Ride in progress');
-    expect(el.textContent).not.toContain('Resume');
+    http.expectOne('/api/v1/rides/live').flush(null, { status: 204, statusText: 'No Content' });
+    expect(await answer({ ...live, elapsedS: 0, running: false })).toContain('Ready to start');
+    expect(await answer(live)).toContain('Riding now');
+    expect(await answer({ ...live, screenId: SCREEN_ID })).not.toContain('Join');
+    expect(await answer({ ...live, ageS: 6 })).not.toContain('Join');
   });
 });
 
