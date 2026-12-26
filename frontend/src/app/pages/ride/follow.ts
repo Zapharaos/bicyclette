@@ -191,7 +191,7 @@ export class Follow {
     timer(0, 500)
       .pipe(
         // undefined: no answer. null: nobody is riding.
-        exhaustMap(() => this.rides.getLiveRide().pipe(timeout(LOST_S * 1000), catchError(() => of(undefined)))),
+        exhaustMap(() => this.rides.getLiveRide(true).pipe(timeout(LOST_S * 1000), catchError(() => of(undefined)))),
         takeUntilDestroyed(),
       )
       .subscribe((l) => {

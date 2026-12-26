@@ -27,6 +27,8 @@ const TICK_MS = 250;
 const SAVE_SAMPLES_MS = 10_000;
 /** The ride is shared with the other devices this often; their gear changes and pauses come back in the answer. */
 const LIVE_MS = 500;
+/** Nobody follows: only often enough for the other devices to offer to join. */
+const LIVE_ALONE_MS = 3000;
 
 const LOST: Record<SensorKind, string> = {
   trainer: 'The trainer dropped out and could not reconnect. Wake it up and connect it again.',
@@ -600,11 +602,16 @@ export class RideSession {
   }
 
   private liveBusy = false;
+  private sharedAt = -Infinity;
+  private followed = false;
 
   /** Shares the ride with the rider's other devices, from its preparation to its end, and does what they ask. */
   private shareLive(): void {
     const r = this.route.value();
     if (!r || !this.restored || this.liveBusy || this.saving()) return;
+    const now = performance.now();
+    if (!this.followed && now - this.sharedAt < LIVE_ALONE_MS) return;
+    this.sharedAt = now;
     this.liveBusy = true;
     this.rides
       .shareLiveRide({
@@ -630,8 +637,9 @@ export class RideSession {
       })
       .pipe(timeout(5000))
       .subscribe({
-        next: ({ actions }) => {
+        next: ({ actions, followed }) => {
           this.liveBusy = false;
+          this.followed = followed;
           for (const a of actions) this.obey(a, r.id);
         },
         error: () => (this.liveBusy = false), // a dropped request: the next one tries again

@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 
 import { BASE_PATH, RoutesLiveRide } from '@core/api';
 import { Follow, followedDistance } from './follow';
@@ -33,12 +33,12 @@ describe('following a ride', () => {
   it('waits for a ride, then shows it, then says when the road cannot be loaded', async () => {
     const { fixture, http, el } = setup(Follow);
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne('/api/v1/rides/live').flush(null, { status: 204, statusText: 'No Content' });
+    http.expectOne('/api/v1/rides/live?follow=true').flush(null, { status: 204, statusText: 'No Content' });
     fixture.detectChanges();
     expect(el.textContent).toContain('Nothing to follow yet');
 
     await vi.advanceTimersByTimeAsync(1000);
-    http.expectOne('/api/v1/rides/live').flush(live);
+    http.expectOne('/api/v1/rides/live?follow=true').flush(live);
     fixture.detectChanges();
     http.expectOne('/api/v1/routes/r1').flush(null, { status: 500, statusText: 'Down' });
     await vi.advanceTimersByTimeAsync(0);
@@ -61,7 +61,7 @@ describe('following a ride', () => {
     const { fixture, http, el } = setup(Follow);
     const rival = { ghost: false, moving: false, color: 'red' };
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne('/api/v1/rides/live').flush({ ...live, running: false, rivals: [{ ...rival, id: 'g', name: "Ann's ghost", distance: 1500, ghost: true }, { ...rival, id: 'b', name: 'Bob', distance: 200 }] });
+    http.expectOne('/api/v1/rides/live?follow=true').flush({ ...live, running: false, rivals: [{ ...rival, id: 'g', name: "Ann's ghost", distance: 1500, ghost: true }, { ...rival, id: 'b', name: 'Bob', distance: 200 }] });
     fixture.detectChanges();
     const points = [0, 1000, 2000].map((dist) => ({ lat: 45 + dist / 1e5, lon: 6, ele: 100, dist }));
     http.expectOne('/api/v1/routes/r1').flush({ id: 'r1', name: 'Col', distanceM: 2000, preview: [[45, 6], [45.02, 6]], points });
@@ -79,7 +79,7 @@ describe('following a ride', () => {
   it('starts a ride in preparation', async () => {
     const { fixture, http, el } = setup(Follow);
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne('/api/v1/rides/live').flush({ ...live, distanceM: 0, elapsedS: 0, speedMs: 0, running: false });
+    http.expectOne('/api/v1/rides/live?follow=true').flush({ ...live, distanceM: 0, elapsedS: 0, speedMs: 0, running: false });
     fixture.detectChanges();
     const buttons = [...el.querySelectorAll('button')];
     expect(buttons.some((b) => b.textContent?.trim() === 'End')).toBe(false);
@@ -100,11 +100,53 @@ describe('following a ride', () => {
     expect(await answer({ ...live, elapsedS: 0, running: false })).toContain('Ready to start');
     expect(await answer(live)).toContain('Riding now');
     expect(await answer({ ...live, screenId: SCREEN_ID })).not.toContain('Join');
-    expect(await answer({ ...live, ageS: 6 })).not.toContain('Join');
+    expect(await answer({ ...live, ageS: 9 })).not.toContain('Join');
+  });
+
+  it('asks nothing while the tab is hidden or on the riding screen', async () => {
+    const { fixture, http } = setup(JoinRide);
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/v1/rides/live').flush(live);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(9000);
+    http.expectNone('/api/v1/rides/live');
+    hidden.mockRestore();
+    document.dispatchEvent(new Event('visibilitychange'));
+    http.expectOne('/api/v1/rides/live').flush(live);
+    TestBed.inject(Router).resetConfig([{ path: '**', children: [] }]);
+    await TestBed.inject(Router).navigateByUrl('/ride/r1');
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(9000);
+    http.expectNone('/api/v1/rides/live');
   });
 });
 
 describe('riding with a follower', () => {
+  it('shares every 3 s alone, and twice a second once followed', async () => {
+    vi.useFakeTimers();
+    const { RideSession } = await import('./ride-session');
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }] });
+    TestBed.overrideComponent(RideSession, { set: { template: '' } });
+    const ride = TestBed.createComponent(RideSession).componentInstance;
+    Object.assign(ride, { restored: true, route: { value: () => ({ id: 'r1', name: 'Col', distanceM: 2000, points: [] }) } });
+    const http = TestBed.inject(HttpTestingController);
+    const shares = async (ms: number, followed: boolean) => {
+      let n = 0;
+      for (let t = 0; t < ms; t += 100) {
+        await vi.advanceTimersByTimeAsync(100);
+        for (const r of http.match('/api/v1/rides/live')) {
+          n++;
+          r.flush({ actions: [], followed });
+        }
+      }
+      return n;
+    };
+    expect(await shares(9000, false)).toBe(3);
+    await shares(3000, true);
+    expect(await shares(3000, true)).toBe(6);
+    vi.useRealTimers();
+  });
+
   it('does what the other device asks, and ignores what no longer applies', async () => {
     const { RideSession } = await import('./ride-session');
     TestBed.configureTestingModule({ providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }] });

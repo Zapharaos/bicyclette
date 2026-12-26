@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
-import { catchError, exhaustMap, filter, map, of, timeout, timer } from 'rxjs';
+import { catchError, exhaustMap, filter, fromEvent, map, merge, of, timeout, timer } from 'rxjs';
 
 import { RidesService, RoutesLiveRide } from '@core/api';
 import { km } from '../routes/route-data';
@@ -36,15 +36,18 @@ export class JoinRide {
   protected readonly km = km;
   private readonly live = signal<RoutesLiveRide | null>(null);
   private readonly url = toSignal(this.router.events.pipe(filter((e) => e instanceof NavigationEnd), map((e) => e.urlAfterRedirects)), { initialValue: this.router.url });
+  /** On the riding or following screen: nothing to join. */
+  private readonly riding = computed(() => this.url().startsWith('/ride/'));
   protected readonly elsewhere = computed(() => {
     const l = this.live();
-    // Shared twice a second: an older one was just closed.
-    return l && l.screenId !== SCREEN_ID && l.ageS < 5 && !this.url().startsWith('/ride/live') ? l : null;
+    // Shared every 3 s at least: an older one was just closed.
+    return l && l.screenId !== SCREEN_ID && l.ageS < 8 && !this.riding() ? l : null;
   });
 
   constructor() {
-    timer(0, 3000)
-      .pipe(exhaustMap(() => this.rides.getLiveRide().pipe(timeout(5000), catchError(() => of(null)))), takeUntilDestroyed())
+    // Asks nothing while hidden or riding, and at once when the rider comes back to the tab.
+    merge(timer(0, 3000), fromEvent(document, 'visibilitychange'))
+      .pipe(exhaustMap(() => document.hidden || this.riding() ? of(null) : this.rides.getLiveRide().pipe(timeout(5000), catchError(() => of(null)))), takeUntilDestroyed())
       .subscribe((l) => this.live.set(l));
   }
 }

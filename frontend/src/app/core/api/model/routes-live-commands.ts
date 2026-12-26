@@ -11,5 +11,9 @@
 
 export interface RoutesLiveCommands { 
     actions: Array<string>;
+    /**
+     * Followed is true while a following screen is open: share often. Otherwise now and then is enough.
+     */
+    followed: boolean;
 }
 

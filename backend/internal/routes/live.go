@@ -15,6 +15,9 @@ const liveStaleAfter = 15 * time.Second
 // liveHeldFor: a screen that shared this recently keeps the ride, unless another one has a better claim.
 const liveHeldFor = 5 * time.Second
 
+// liveFollowedFor: a following screen that asked this recently is still open. It asks twice a second.
+const liveFollowedFor = 5 * time.Second
+
 // LiveRival is a ghost or a friend on the road, as the riding screen draws them.
 type LiveRival struct {
 	ID   string `json:"id" validate:"required"`
@@ -29,7 +32,7 @@ type LiveRival struct {
 // maxLiveRivals: a group ride invites 50 friends at most, and there is one ghost.
 const maxLiveRivals = 52
 
-// LiveRideInput is the ride as the screen riding it shares it, twice a second, from the moment its route is open.
+// LiveRideInput is the ride as the screen riding it shares it (often only while followed), from the moment its route is open.
 type LiveRideInput struct {
 	// ScreenID tells the rider's screens apart: one of them rides, the others follow it.
 	ScreenID     string    `json:"screenId" validate:"required"`
@@ -69,6 +72,8 @@ type LiveRide struct {
 type liveEntry struct {
 	LiveRideInput
 	at time.Time
+	// followedAt is when a following screen last asked for it.
+	followedAt time.Time
 	// actions asked by the other devices, until the riding screen picks them up.
 	actions []string
 }
@@ -82,6 +87,8 @@ type LiveCommandInput struct {
 // LiveCommands are the actions asked since the riding screen last shared, oldest first.
 type LiveCommands struct {
 	Actions []string `json:"actions" validate:"required"`
+	// Followed is true while a following screen is open: share often. Otherwise now and then is enough.
+	Followed bool `json:"followed" validate:"required"`
 }
 
 // maxLiveActions waiting: more than anyone presses between two shares.
@@ -115,19 +122,19 @@ func (in LiveRideInput) claim() int {
 
 // shareLive keeps the ride and hands over the actions waiting for it, each only once.
 // Another screen that already holds the ride keeps it: this one then has nothing to do.
-func (s *Store) shareLive(userID uuid.UUID, in LiveRideInput, at time.Time) []string {
+func (s *Store) shareLive(userID uuid.UUID, in LiveRideInput, at time.Time) LiveCommands {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	actions := []string{}
 	e := s.live[userID]
 	if e.ScreenID != in.ScreenID && at.Sub(e.at) <= liveHeldFor && in.claim() <= e.claim() {
-		return actions
+		return LiveCommands{Actions: actions}
 	}
 	if e.ScreenID == in.ScreenID && at.Sub(e.at) <= liveStaleAfter {
 		actions = append(actions, e.actions...)
 	}
-	s.live[userID] = liveEntry{LiveRideInput: in, at: at}
-	return actions
+	s.live[userID] = liveEntry{LiveRideInput: in, at: at, followedAt: e.followedAt}
+	return LiveCommands{Actions: actions, Followed: at.Sub(e.followedAt) <= liveFollowedFor}
 }
 
 // commandLive answers false when the rider is not riding.
@@ -151,7 +158,7 @@ func (s *Store) endLive(userID uuid.UUID) {
 	delete(s.live, userID)
 }
 
-func (s *Store) liveRide(userID uuid.UUID, now time.Time) (LiveRide, bool) {
+func (s *Store) liveRide(userID uuid.UUID, now time.Time, follow bool) (LiveRide, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.live[userID]
@@ -159,6 +166,10 @@ func (s *Store) liveRide(userID uuid.UUID, now time.Time) (LiveRide, bool) {
 	if !ok || age > liveStaleAfter {
 		delete(s.live, userID)
 		return LiveRide{}, false
+	}
+	if follow {
+		e.followedAt = now
+		s.live[userID] = e
 	}
 	return LiveRide{LiveRideInput: e.LiveRideInput, AgeS: age.Seconds()}, true
 }
@@ -182,7 +193,7 @@ func (s *Store) ShareLiveRide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID, _ := auth.UserID(r.Context())
-	writeJSON(w, LiveCommands{Actions: s.shareLive(userID, in, time.Now())})
+	writeJSON(w, s.shareLive(userID, in, time.Now()))
 }
 
 // CommandLiveRide passes a button pressed on a following device to the screen riding.
@@ -224,12 +235,13 @@ func (s *Store) CommandLiveRide(w http.ResponseWriter, r *http.Request) {
 //	@Tags		Rides
 //	@Security	Bearer
 //	@Produce	json
+//	@Param		follow	query	bool	false	"True from a screen following the ride, so the riding one shares it often"
 //	@Success	200	{object}	LiveRide
 //	@Success	204	"Not riding"
 //	@Router		/api/v1/rides/live [get]
 func (s *Store) GetLiveRide(w http.ResponseWriter, r *http.Request) {
 	userID, _ := auth.UserID(r.Context())
-	v, ok := s.liveRide(userID, time.Now())
+	v, ok := s.liveRide(userID, time.Now(), r.URL.Query().Get("follow") == "true")
 	if !ok {
 		w.WriteHeader(http.StatusNoContent)
 		return
