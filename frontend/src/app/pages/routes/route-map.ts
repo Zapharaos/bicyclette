@@ -7,6 +7,8 @@ import { Point } from './route-data';
 
 const GO = 'oklch(0.84 0.19 132)';
 const INK = 'oklch(0.96 0.012 200)';
+/** On a touch screen one finger scrolls the page, and two move the map; full screen, one finger is enough. */
+const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 /** The track on a dark map, with start, finish and the chart's cursor. Isolated: Leaflet's own z-indexes stay inside. */
 @Component({
@@ -22,6 +24,9 @@ const INK = 'oklch(0.96 0.012 200)';
   template: `
     <div #box class="relative h-full w-full bg-ground">
       <div #canvas class="absolute inset-0"></div>
+      @if (touch && !fullscreen()) {
+        <p class="pointer-events-none absolute top-2 left-2 z-[1000] rounded-lg bg-ground/85 px-2 py-1 text-xs text-ink-muted">Two fingers to move the map</p>
+      }
       <!-- Light buttons on the dark map, so they stand out from both the tiles and the app. -->
       <div class="absolute top-2 right-2 z-[1000] flex flex-col gap-1.5 sm:top-3 sm:right-3 sm:gap-2">
         <div class="tools">
@@ -47,7 +52,6 @@ const INK = 'oklch(0.96 0.012 200)';
       background: var(--color-ink); color: var(--color-ground); box-shadow: 0 6px 20px oklch(0 0 0 / 0.45);
     }
     .tools button { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; transition: background 0.15s; }
-    @media (max-width: 639px) { .tools button { width: 2.25rem; height: 2.25rem; } .tools svg { width: 1.125rem; height: 1.125rem; } }
     .tools button + button { border-top: 1px solid oklch(0 0 0 / 0.12); }
     .tools button:hover { background: var(--color-go); }
     .tools button:active { background: oklch(0.75 0.19 132); }
@@ -61,6 +65,7 @@ export class RouteMap implements OnDestroy {
 
   protected readonly box = viewChild.required<ElementRef<HTMLElement>>('box');
   private readonly mapEl = viewChild.required<ElementRef<HTMLElement>>('canvas');
+  protected readonly touch = TOUCH;
   protected map?: L.Map;
   private bounds?: L.LatLngBounds;
   protected readonly fullscreen = signal(false);
@@ -71,7 +76,7 @@ export class RouteMap implements OnDestroy {
   constructor() {
     afterNextRender(() => {
       const latlngs = this.points().map((p) => L.latLng(p.lat, p.lon));
-      this.map = L.map(this.mapEl().nativeElement, { zoomControl: false });
+      this.map = L.map(this.mapEl().nativeElement, { zoomControl: false, dragging: !TOUCH });
       // OpenStreetMap's own tiles, darkened in styles.css to sit on the night-road ground.
       // shortcut: OSM's free tile server suits one rider; switch to a hosted tile provider if usage grows.
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -115,6 +120,7 @@ export class RouteMap implements OnDestroy {
 
   protected onFullscreen(): void {
     this.fullscreen.set(document.fullscreenElement === this.box().nativeElement);
+    if (TOUCH) this.map?.dragging[this.fullscreen() ? 'enable' : 'disable']();
   }
 
   protected toggleFullscreen(): void {

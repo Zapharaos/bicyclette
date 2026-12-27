@@ -9,16 +9,17 @@ import { RideDialog } from './ride-dialog';
 
 type SortKey = 'startedAt' | 'routeName' | 'durationS' | 'distanceM' | 'avgSpeedKmh' | 'avgPowerW' | 'avgHrBpm' | 'avgCadenceRpm' | 'elevationGainM';
 
-const COLUMNS: { key: SortKey; label: string; right?: boolean }[] = [
+/** label heads the column; name spells it out where there is no column. */
+const COLUMNS: { key: SortKey; label: string; name?: string; right?: boolean }[] = [
   { key: 'startedAt', label: 'Date' },
   { key: 'routeName', label: 'Route' },
   { key: 'durationS', label: 'Time', right: true },
-  { key: 'distanceM', label: 'km', right: true },
-  { key: 'avgSpeedKmh', label: 'Avg km/h', right: true },
-  { key: 'avgPowerW', label: 'Avg / max W', right: true },
-  { key: 'avgHrBpm', label: 'Avg / max bpm', right: true },
-  { key: 'avgCadenceRpm', label: 'rpm', right: true },
-  { key: 'elevationGainM', label: '↗ m', right: true },
+  { key: 'distanceM', label: 'km', name: 'Distance', right: true },
+  { key: 'avgSpeedKmh', label: 'Avg km/h', name: 'Average speed', right: true },
+  { key: 'avgPowerW', label: 'Avg / max W', name: 'Average power', right: true },
+  { key: 'avgHrBpm', label: 'Avg / max bpm', name: 'Average heart rate', right: true },
+  { key: 'avgCadenceRpm', label: 'rpm', name: 'Average cadence', right: true },
+  { key: 'elevationGainM', label: '↗ m', name: 'Climbing', right: true },
 ];
 
 /** Rides with their performance, newest first; the route name links back to the route. */
@@ -30,8 +31,44 @@ const COLUMNS: { key: SortKey; label: string; right?: boolean }[] = [
     @if (rides().length === 0) {
       <p class="rounded-2xl border border-line bg-surface p-5 text-ink-muted">No rides yet.</p>
     } @else {
+      <!-- The table is too wide for a phone or a tablet: there, a line or two per ride. -->
+      <div class="lg:hidden">
+        <div class="mb-3 flex items-center justify-end gap-2 text-sm">
+          <label class="flex items-center gap-2 text-ink-muted">
+            Sort by
+            <select class="min-h-11 rounded-xl border border-line bg-raised px-3 text-ink" (change)="sortBy($any($event.target).value)">
+              @for (c of columns(); track c.key) { <option [value]="c.key" [selected]="sortKey() === c.key">{{ c.name ?? c.label }}</option> }
+            </select>
+          </label>
+          <button type="button" class="open border border-line" [attr.aria-label]="desc() ? 'Descending, switch to ascending' : 'Ascending, switch to descending'" (click)="desc.set(!desc())">
+            @if (desc()) { <svg lucideArrowDown class="size-5" aria-hidden="true"></svg> } @else { <svg lucideArrowUp class="size-5" aria-hidden="true"></svg> }
+          </button>
+        </div>
+        <ul class="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
+          @for (r of sorted(); track r.id) {
+            <li>
+              <button type="button" class="flex w-full items-center gap-3 px-4 py-3 text-left tabular-nums transition-colors hover:bg-raised" (click)="selected.set(r)">
+                <span class="min-w-0 flex-1">
+                  @if (showRoute()) { <span class="block truncate font-semibold">{{ r.routeName }}</span> }
+                  <span class="flex items-center gap-1.5 text-sm text-ink-muted">
+                    {{ r.startedAt | date: 'd MMM y, HH:mm' }}
+                    @if (r.completed) { <svg lucideFlag class="size-4 text-go" aria-hidden="true"></svg><span class="sr-only">Finished</span> } @else { <svg lucideFlagOff class="size-4" aria-hidden="true"></svg><span class="sr-only">Stopped early</span> }
+                  </span>
+                  <span class="mt-1 flex flex-wrap gap-x-4">
+                    <span>{{ hoursMinutes(r.durationS) }} <span class="text-sm text-ink-muted">h</span></span>
+                    <span>{{ km(r.distanceM) }} <span class="text-sm text-ink-muted">km</span></span>
+                    <span>{{ r.avgSpeedKmh.toFixed(1) }} <span class="text-sm text-ink-muted">km/h</span></span>
+                    <span>{{ round(r.avgPowerW) }} <span class="text-sm text-ink-muted">W</span></span>
+                  </span>
+                </span>
+                <svg lucideChevronRight class="size-5 shrink-0 text-ink-muted" aria-hidden="true"></svg>
+              </button>
+            </li>
+          }
+        </ul>
+      </div>
       <!-- relative: keeps the sr-only labels inside, or they widen the whole page on phones. -->
-      <div class="relative overflow-x-auto rounded-2xl border border-line bg-surface">
+      <div class="relative overflow-x-auto rounded-2xl max-lg:hidden border border-line bg-surface">
         <table class="w-full text-left tabular-nums">
           <thead class="text-sm text-ink-muted">
             <tr class="border-b border-line">

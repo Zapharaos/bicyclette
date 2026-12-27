@@ -54,10 +54,12 @@ import { Pending } from './pending';
                   }
                 </span>
                 <!-- Joined already: back into the ride, after a closed tab or a lost connection. -->
-                <button type="button" class="btn-go" [disabled]="busy()" (click)="join(g.id)">{{ g.joined ? 'Rejoin' : 'Join' }}</button>
-                @if (!g.joined) {
-                  <button type="button" class="btn-quiet" [disabled]="busy()" (click)="act(groupApi.declineGroupRide(g.id))">Decline</button>
-                }
+                <div class="flex gap-2 max-sm:w-full">
+                  <button type="button" class="btn-go justify-center max-sm:flex-1" [disabled]="busy()" (click)="join(g.id)">{{ g.joined ? 'Rejoin' : 'Join' }}</button>
+                  @if (!g.joined) {
+                    <button type="button" class="btn-quiet justify-center max-sm:flex-1" [disabled]="busy()" (click)="act(groupApi.declineGroupRide(g.id))">Decline</button>
+                  }
+                </div>
               </li>
             }
           </ul>
@@ -76,13 +78,15 @@ import { Pending } from './pending';
             <h2 class="section-title">{{ group.title }}</h2>
             <ul class="mt-3 divide-y divide-line rounded-2xl border border-line bg-surface">
               @for (f of group.list; track f.id) {
-                <li class="flex items-center gap-3 px-4 py-3">
+                <li class="flex flex-wrap items-center gap-3 px-4 py-3">
                   <app-avatar [url]="f.avatarUrl" [name]="f.displayName" />
                   <span class="min-w-0 flex-1 truncate font-medium">{{ f.displayName }}</span>
                   @switch (f.status) {
                     @case ('incoming') {
-                      <button type="button" class="btn-go" [disabled]="busy()" (click)="act(api.acceptFriend(f.id))">Accept</button>
-                      <button type="button" class="btn-quiet" [disabled]="busy()" (click)="act(api.removeFriend(f.id))">Decline</button>
+                      <div class="flex gap-2 max-sm:w-full">
+                        <button type="button" class="btn-go justify-center max-sm:flex-1" [disabled]="busy()" (click)="act(api.acceptFriend(f.id))">Accept</button>
+                        <button type="button" class="btn-quiet justify-center max-sm:flex-1" [disabled]="busy()" (click)="act(api.removeFriend(f.id))">Decline</button>
+                      </div>
                     }
                     @case ('outgoing') {
                       <button type="button" class="btn-quiet" [disabled]="busy()" (click)="act(api.removeFriend(f.id))">Cancel</button>
