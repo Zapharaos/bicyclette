@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/users"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"go.uber.org/zap"
 	"golang.org/x/oauth2"
 )
+
+// providerClient reads the provider's settings and keys: one that hangs must not hold sign-ins up.
+var providerClient = &http.Client{Timeout: 10 * time.Second}
 
 // oidcClient talks to the configured OpenID Connect provider (Authorization Code + PKCE).
 type oidcClient struct {
@@ -25,18 +30,21 @@ func (c *oidcClient) setup(ctx context.Context, s OIDCSettings) (*oidc.Provider,
 		return nil, nil, errors.New("OIDC is not configured")
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	provider := c.providers[s.IssuerURL]
+	c.mu.Unlock()
 	if provider == nil {
+		// Not under the lock: a slow provider would queue everyone. Two discoveries at once are harmless.
 		// Discovery must outlive the request: the provider keeps the context to refresh its keys.
 		var err error
-		if provider, err = oidc.NewProvider(context.WithoutCancel(ctx), s.IssuerURL); err != nil {
+		if provider, err = oidc.NewProvider(oidc.ClientContext(context.WithoutCancel(ctx), providerClient), s.IssuerURL); err != nil {
 			return nil, nil, err
 		}
+		c.mu.Lock()
 		if c.providers == nil {
 			c.providers = map[string]*oidc.Provider{}
 		}
 		c.providers[s.IssuerURL] = provider
+		c.mu.Unlock()
 	}
 	scopes := []string{oidc.ScopeOpenID, "email", "profile"}
 	for _, scope := range s.Scopes {

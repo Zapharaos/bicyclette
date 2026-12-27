@@ -10,6 +10,10 @@
 
 
 export interface AdminRider { 
+    /**
+     * Blocked: the rider can no longer sign in.
+     */
+    blocked: boolean;
     createdAt: string;
     displayName: string;
     email?: string;

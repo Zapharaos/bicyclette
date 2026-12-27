@@ -48,7 +48,7 @@ func (s *Store) ListRoutes(w http.ResponseWriter, r *http.Request) {
 //	@Produce	json
 //	@Param		file	formData	file	true	"GPX file, up to 20 MB"
 //	@Success	200	{object}	Summary
-//	@Failure	400	{string}	string	"gpx-invalid or gpx-no-track"
+//	@Failure	400	{string}	string	"gpx-invalid, gpx-no-track or gpx-too-long"
 //	@Router		/api/v1/routes [post]
 func (s *Store) ImportRoute(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxGPX+1<<16)
@@ -62,6 +62,9 @@ func (s *Store) ImportRoute(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, ErrNoTrack):
 		http.Error(w, "gpx-no-track", http.StatusBadRequest)
+		return
+	case errors.Is(err, ErrTooLong):
+		http.Error(w, "gpx-too-long", http.StatusBadRequest)
 		return
 	case err != nil:
 		http.Error(w, "gpx-invalid", http.StatusBadRequest)

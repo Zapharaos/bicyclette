@@ -22,7 +22,7 @@ func NewPostgres(db *sqlx.DB) *Postgres {
 }
 
 const userColumns = `u.id, u.display_name, u.avatar_url, u.email, u.username, u.first_name, u.last_name,
-	u.password_hash IS NOT NULL AS has_password, u.created_at`
+	u.password_hash IS NOT NULL AS has_password, u.created_at, u.blocked`
 
 const insertIdentity = `INSERT INTO auth_identities
 	(user_id, provider, subject, access_token, refresh_token, token_expires_at, scope)
@@ -178,7 +178,7 @@ func (p *Postgres) IsTokenRevoked(ctx context.Context, userID, jti uuid.UUID, is
 	var revoked bool
 	// shortcut: JWT times are whole seconds, so a sign-in within the second of a password change is refused too; signing in again works.
 	err := p.db.GetContext(ctx, &revoked, `SELECT EXISTS (SELECT 1 FROM revoked_tokens WHERE jti = $1)
-		OR EXISTS (SELECT 1 FROM users WHERE id = $2 AND sessions_revoked_at > $3 AND kept_session <> $1)`, jti, userID, issuedAt)
+		OR EXISTS (SELECT 1 FROM users WHERE id = $2 AND (blocked OR sessions_revoked_at > $3 AND kept_session IS DISTINCT FROM $1))`, jti, userID, issuedAt)
 	return revoked, err
 }
 

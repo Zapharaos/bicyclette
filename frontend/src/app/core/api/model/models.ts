@@ -1,3 +1,4 @@
+export * from './admin-blocked-input';
 export * from './admin-permission';
 export * from './admin-rider';
 export * from './admin-rider-roles-input';

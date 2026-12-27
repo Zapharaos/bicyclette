@@ -21,6 +21,8 @@ type User struct {
 	// HasPassword: the account can sign in with username and password.
 	HasPassword bool      `db:"has_password" json:"hasPassword" validate:"required"`
 	CreatedAt   time.Time `db:"created_at" json:"createdAt" validate:"required"`
+	// Blocked: an admin shut the account out, it can no longer sign in.
+	Blocked bool `db:"blocked" json:"-"`
 }
 
 // Identity links a user to an account at a provider. Tokens are already encrypted;
@@ -79,6 +81,6 @@ type Store interface {
 	SetPassword(ctx context.Context, id uuid.UUID, hash []byte, keep uuid.UUID, at time.Time) error
 	// RevokeToken refuses the JWT with this id from now until it expires.
 	RevokeToken(ctx context.Context, jti uuid.UUID, expiresAt time.Time) error
-	// IsTokenRevoked reports whether the user's JWT was signed out, by itself or by a password change.
+	// IsTokenRevoked reports whether the user's JWT was signed out, by itself or by a password change, or the user blocked.
 	IsTokenRevoked(ctx context.Context, userID, jti uuid.UUID, issuedAt time.Time) (bool, error)
 }

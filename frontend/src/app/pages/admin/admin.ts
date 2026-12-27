@@ -51,7 +51,7 @@ import { AdminStrava } from './admin-strava';
             <app-admin-sso />
           }
           @case ('riders') {
-            <app-admin-riders [canEdit]="allows('admin.users.roles.update')" [isSuperadmin]="allows('*')" />
+            <app-admin-riders [canEdit]="allows('admin.users.roles.update')" [canBlock]="allows('admin.users.block')" />
           }
           @case ('roles') {
             <app-admin-roles [canEdit]="allows('admin.roles.update')" />

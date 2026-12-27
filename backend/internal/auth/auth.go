@@ -31,6 +31,7 @@ const (
 	providerOIDC   = "oidc"
 	stateTTL       = 10 * time.Minute
 	stateCookie    = "oauth_state"
+	ticketCookie   = "oauth_ticket"
 	ticketTTL      = time.Minute
 )
 
@@ -179,12 +180,17 @@ func (a *Auth) startFlow(ctx context.Context, w http.ResponseWriter, fs flowStat
 	}
 	raw, _ := json.Marshal(fs)
 	a.states.put(state, string(raw), stateTTL)
-	http.SetCookie(w, &http.Cookie{
-		Name: stateCookie, Value: state, Path: "/api/v1/auth", MaxAge: int(stateTTL.Seconds()),
+	a.setCookie(w, stateCookie, state, stateTTL)
+	return target, nil
+}
+
+// setCookie keeps a one-time value in this browser, so that the step it belongs to refuses every other one.
+func (a *Auth) setCookie(w http.ResponseWriter, name, value string, ttl time.Duration) {
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is on whenever the app is on https; plain http is local development
+		Name: name, Value: value, Path: "/api/v1/auth", MaxAge: int(ttl.Seconds()),
 		HttpOnly: true, Secure: strings.HasPrefix(a.appURL, "https://"),
 		SameSite: http.SameSiteLaxMode, // Lax: the provider sends the browser back from another site
 	})
-	return target, nil
 }
 
 // Callback finishes a sign-in or a link. Every failure redirects to a page that can explain it.
@@ -271,6 +277,10 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		fail(reason, err)
 		return
 	}
+	if user.Blocked {
+		fail("blocked", nil)
+		return
+	}
 	// The provider is the source of truth for the roles it maps.
 	if managed, granted := mapRoles(account.roles, settings.OIDC); provider == providerOIDC && len(managed) > 0 && a.store != nil {
 		if err := a.store.SyncRoles(r.Context(), user.ID, managed, granted); err != nil {
@@ -290,6 +300,7 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.tickets.put(ticket, jwtToken, ticketTTL)
+	a.setCookie(w, ticketCookie, ticket, ticketTTL)
 	http.Redirect(w, r, a.appURL+"/auth/callback?code="+url.QueryEscape(ticket), http.StatusFound)
 }
 
@@ -379,12 +390,16 @@ type ExchangeResponse struct {
 //	@Param		request	body		ExchangeRequest	true	"One-time code"
 //	@Success	200		{object}	ExchangeResponse
 //	@Failure	400		"No code"
-//	@Failure	401		"Unknown, used or expired code"
+//	@Failure	401		"Unknown, used or expired code, or one made for another browser"
 //	@Router		/api/v1/auth/exchange [post]
 func (a *Auth) Exchange(w http.ResponseWriter, r *http.Request) {
 	var req ExchangeRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil || req.Code == "" {
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if c, err := r.Cookie(ticketCookie); err != nil || c.Value != req.Code {
+		w.WriteHeader(http.StatusUnauthorized) // a link from someone else, to sign this browser in as them
 		return
 	}
 	token, ok := a.tickets.pop(req.Code)

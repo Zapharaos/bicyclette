@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -364,14 +365,24 @@ func (e *testEnv) signIn(t *testing.T, provider, code string) *url.URL {
 	return e.finish(t, provider, target, code)
 }
 
+// exchange trades the code of the callback redirect, from a browser holding cookie (nil for none).
+func (e *testEnv) exchange(loc *url.URL, cookie *http.Cookie) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", "/api/v1/auth/exchange", strings.NewReader(`{"code":"`+loc.Query().Get("code")+`"}`))
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	e.a.Exchange(rec, req)
+	return rec
+}
+
 // token trades the callback's one-time code for the JWT.
 func (e *testEnv) token(t *testing.T, loc *url.URL) (string, session) {
 	t.Helper()
 	if loc.Path != "/auth/callback" {
 		t.Fatalf("redirected to %s", loc)
 	}
-	rec := httptest.NewRecorder()
-	e.a.Exchange(rec, httptest.NewRequest("POST", "/api/v1/auth/exchange", strings.NewReader(`{"code":"`+loc.Query().Get("code")+`"}`)))
+	rec := e.exchange(loc, e.cookie)
 	var resp ExchangeResponse
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil || resp.Token == "" {
 		t.Fatalf("exchange: %d %v", rec.Code, err)
@@ -390,8 +401,7 @@ func TestStravaSignInCreatesUserAndHandsOffToken(t *testing.T) {
 	_, sess := e.token(t, loc)
 
 	// The one-time code gives the JWT once.
-	rec := httptest.NewRecorder()
-	e.a.Exchange(rec, httptest.NewRequest("POST", "/", strings.NewReader(`{"code":"`+loc.Query().Get("code")+`"}`)))
+	rec := e.exchange(loc, e.cookie)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("second exchange = %d, want 401", rec.Code)
 	}
@@ -677,6 +687,67 @@ func TestFlowIsBoundToTheBrowser(t *testing.T) {
 	e.cookie = mine
 	if loc := e.finish(t, providerStrava, resp.URL, "good-code"); loc.Query().Get("linked") != "strava" {
 		t.Fatalf("own browser: redirected to %s", loc)
+	}
+}
+
+// The last step too: someone's one-time code, sent as a link, must not sign another browser in as them.
+func TestCodeIsBoundToTheBrowser(t *testing.T) {
+	e := newTestAuth(t, nil)
+	loc := e.signIn(t, providerOIDC, "")
+	for name, cookie := range map[string]*http.Cookie{"no cookie": nil, "own sign-in": {Name: ticketCookie, Value: "other"}} {
+		if rec := e.exchange(loc, cookie); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: exchange = %d, want 401", name, rec.Code)
+		}
+	}
+	e.token(t, loc) // the refused attempts did not use it up
+}
+
+// A provider that accepts the connection and never answers fails the sign-in, and does not hold up the next one.
+func TestSilentProviderTimesOut(t *testing.T) {
+	old := providerClient
+	t.Cleanup(func() { providerClient = old })
+	providerClient = &http.Client{Timeout: 200 * time.Millisecond}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	c, done := &oidcClient{}, make(chan error, 5)
+	for range 5 {
+		go func() {
+			_, err := c.authURL(context.Background(), OIDCSettings{Enabled: true, IssuerURL: "http://" + l.Addr().String(), ClientID: "x", RedirectURL: "x"}, "s", "n", "v")
+			done <- err
+		}()
+	}
+	deadline := time.After(5 * time.Second)
+	for range 5 {
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("no error from a silent provider")
+			}
+		case <-deadline:
+			t.Fatal("still waiting for a silent provider")
+		}
+	}
+}
+
+func TestBlockedRiderCannotSignIn(t *testing.T) {
+	e := newTestAuth(t, nil)
+	_, sess := e.token(t, e.signIn(t, providerOIDC, ""))
+	name := "ana"
+	u := e.store.users[sess.userID]
+	u.Blocked, u.Username = true, &name
+	e.store.users[u.ID] = u
+	e.store.passwords[u.ID], _ = bcrypt.GenerateFromPassword([]byte("right-password"), bcrypt.MinCost)
+
+	if loc := e.signIn(t, providerOIDC, ""); loc.Query().Get("error") != "blocked" {
+		t.Fatalf("SSO: redirected to %s", loc)
+	}
+	for password, want := range map[string]int{"right-password": http.StatusForbidden, "wrong": http.StatusUnauthorized} {
+		if rec := call(http.HandlerFunc(e.a.PasswordLogin), "POST", "/", "", `{"username":"ana","password":"`+password+`"}`); rec.Code != want {
+			t.Fatalf("password %s = %d, want %d", password, rec.Code, want)
+		}
 	}
 }
 

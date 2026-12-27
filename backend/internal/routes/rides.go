@@ -102,12 +102,11 @@ func (s *Store) ListRides(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-// FriendRide is a friend's ride, with who rode it.
+// FriendRide is a friend's ride, with who rode it. Their picture (up to 200 KB) is in the friends list, once.
 type FriendRide struct {
 	Ride
-	RiderID        uuid.UUID `db:"rider_id" json:"riderId" validate:"required"`
-	RiderName      string    `db:"rider_name" json:"riderName" validate:"required"`
-	RiderAvatarURL string    `db:"rider_avatar_url" json:"riderAvatarUrl" validate:"required"`
+	RiderID   uuid.UUID `db:"rider_id" json:"riderId" validate:"required"`
+	RiderName string    `db:"rider_name" json:"riderName" validate:"required"`
 }
 
 // ListFriendRides answers the friends' latest rides, newest first.
@@ -130,12 +129,16 @@ func (s *Store) ListFriendRides(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
+// friendIDs lists the friends of rider $1. Read once per query, unlike are_friends(), which runs for every ride.
+const friendIDs = `(SELECT friend_id FROM friendships WHERE accepted AND user_id = $1
+	UNION ALL SELECT user_id FROM friendships WHERE accepted AND friend_id = $1)`
+
 func (s *Store) FriendRides(ctx context.Context, userID uuid.UUID) ([]FriendRide, error) {
 	v := []FriendRide{}
 	// shortcut: the latest 100 only, no paging; add a ?before= cursor if friends ride that much.
-	err := s.db.SelectContext(ctx, &v, `SELECT `+prefixed("r.", rideColumns)+`, u.id AS rider_id, u.display_name AS rider_name, u.avatar_url AS rider_avatar_url
+	err := s.db.SelectContext(ctx, &v, `SELECT `+prefixed("r.", rideColumns)+`, u.id AS rider_id, u.display_name AS rider_name
 		FROM rides r JOIN users u ON u.id = r.user_id
-		WHERE are_friends(r.user_id, $1) ORDER BY r.started_at DESC LIMIT 100`, userID)
+		WHERE r.user_id IN `+friendIDs+` ORDER BY r.started_at DESC LIMIT 100`, userID)
 	return v, err
 }
 

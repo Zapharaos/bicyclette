@@ -1,9 +1,11 @@
 // Production server of the frontend image: serves the built app and forwards /api to the backend,
 // so the whole stack has one entry point (same origin: no CORS). HTTPS is done by the reverse proxy in front.
 // No dependencies: node:http only.
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
+import { pipeline } from 'node:stream';
+import { gzipSync } from 'node:zlib';
 
 const PORT = Number(process.env.PORT || 4000);
 const API = new URL(process.env.API_PROXY_TARGET || 'http://backend:3000');
@@ -41,6 +43,10 @@ const TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.webmanifest', '.svg', '.txt']);
+/** Compressed files by path: the image's files never change, so each is compressed once. */
+const gzipped = new Map();
+
 const HASHED = /-[0-9A-Z]{8}\.(js|css)$/;
 
 function proxy(req, res) {
@@ -52,12 +58,16 @@ function proxy(req, res) {
     { host: API.hostname, port: API.port || 80, method: req.method, path: req.url, headers },
     (up) => {
       res.writeHead(up.statusCode, up.headers);
-      up.pipe(res);
+      // Unlike pipe, pipeline closes the other side when one breaks: a cut answer must not look complete, or hang.
+      pipeline(up, res, () => {});
     },
   );
   upstream.on('error', () => {
-    if (!res.headersSent) res.writeHead(502);
-    res.end();
+    if (res.headersSent) res.destroy();
+    else res.writeHead(502).end();
+  });
+  res.on('close', () => {
+    if (!res.writableFinished) upstream.destroy(); // the client left
   });
   req.pipe(upstream);
 }
@@ -96,9 +106,17 @@ function serveStatic(req, res) {
     st = file(path);
   }
   const isIndex = path.endsWith('index.html');
+  const compressible = COMPRESSIBLE.has(extname(path));
+  let body = null;
+  if (compressible && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
+    body = gzipped.get(path) ?? gzipSync(readFileSync(path), { level: 9 });
+    gzipped.set(path, body);
+    res.setHeader('Content-Encoding', 'gzip');
+  }
+  if (compressible) res.setHeader('Vary', 'Accept-Encoding');
   res.writeHead(200, {
     'Content-Type': TYPES[extname(path)] || 'application/octet-stream',
-    'Content-Length': st.size,
+    'Content-Length': body ? body.length : st.size,
     // Bundles have hashed names: cache them for good; the entry point is always checked.
     'Cache-Control': HASHED.test(path)
       ? 'public, max-age=31536000, immutable'
@@ -107,7 +125,8 @@ function serveStatic(req, res) {
         : 'public, max-age=3600',
   });
   if (req.method === 'HEAD') res.end();
-  else createReadStream(path).pipe(res);
+  else if (body) res.end(body);
+  else pipeline(createReadStream(path), res, () => {}); // closes the file when the client leaves
 }
 
 createServer((req, res) => {

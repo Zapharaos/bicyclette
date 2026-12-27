@@ -88,3 +88,44 @@ func TestMakePreview(t *testing.T) {
 		t.Fatalf("%v", p)
 	}
 }
+
+// Values JSON cannot carry, or that make the climbing infinite, are left out like points without an elevation.
+func TestParseGPXImpossiblePoints(t *testing.T) {
+	pt := func(lat, ele string) string { return `<trkpt lat="` + lat + `" lon="6"><ele>` + ele + `</ele></trkpt>` }
+	bad := pt("45", "1e308") + pt("45", "-1e308") + pt("45", "NaN") + pt("45", "Inf") + pt("NaN", "10")
+	_, pts, _, err := ParseGPX(strings.NewReader(`<gpx><trk><trkseg>` + pt("45", "100") + bad + pt("45.01", "110") + `</trkseg></trk></gpx>`))
+	if err != nil || len(pts) != 2 {
+		t.Fatalf("%d points, %v", len(pts), err)
+	}
+	if s := ComputeStats(pts, 0); s.ElevationGainM != 10 || s.MaxElevationM != 110 {
+		t.Fatalf("stats %+v", s)
+	}
+}
+
+func TestParseGPXTooLong(t *testing.T) {
+	file := func(n int) *strings.Reader {
+		return strings.NewReader(`<gpx><trk><trkseg>` + strings.Repeat(`<trkpt lat="1" lon="1"><ele>1</ele></trkpt>`, n) + `</trkseg></trk></gpx>`)
+	}
+	if _, pts, _, err := ParseGPX(file(maxPoints)); err != nil || len(pts) != maxPoints {
+		t.Fatalf("%d points, %v", len(pts), err)
+	}
+	if _, _, _, err := ParseGPX(file(maxPoints + 1)); !errors.Is(err, ErrTooLong) {
+		t.Fatalf("want ErrTooLong, got %v", err)
+	}
+}
+
+// Several tracks and segments make one line; the file's own name wins; extensions are ignored.
+func TestParseGPXStructure(t *testing.T) {
+	seg := `<trkseg><trkpt lat="1" lon="1"><ele>1</ele><extensions><name>x</name><power>200</power></extensions></trkpt></trkseg>`
+	for in, want := range map[string]string{
+		`<gpx><metadata><author><name>Me</name></author><name>File</name></metadata><trk><name>A</name>` + seg + seg + `</trk></gpx>`: "File",
+		`<gpx><trk>` + seg + `</trk><trk><name>B</name>` + seg + `</trk><rte><name>R</name></rte></gpx>`:                              "B",
+	} {
+		if name, pts, _, err := ParseGPX(strings.NewReader(in)); err != nil || name != want || len(pts) != 2 {
+			t.Fatalf("%q, %d points, %v; want %q", name, len(pts), err, want)
+		}
+	}
+	if _, _, _, err := ParseGPX(strings.NewReader(`<gpx><trk>` + seg)); err == nil {
+		t.Fatal("a cut file was accepted")
+	}
+}

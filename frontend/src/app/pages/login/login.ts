@@ -15,6 +15,7 @@ const ERRORS: Record<string, string> = {
   'provider-disabled': 'This way of signing in is turned off. Choose another one.',
   'role-denied': 'Your account at the sign-in provider is not allowed to use this Bicyclette. Ask its owner for access.',
   'provider-unavailable': 'The sign-in provider could not be reached. Try again in a moment.',
+  blocked: 'This account is blocked. Ask the owner of this Bicyclette.',
   expired: 'Your sign-in expired. Sign in again.',
   failed: 'Signing you in failed. Try again in a moment.',
 };
@@ -57,7 +58,7 @@ export class Login {
         },
         error: (e: { status?: number }) => {
           this.signingIn.set(false);
-          this.passwordError.set(e.status === 401 ? 'Wrong username or password.' : e.status === 429 ? 'Too many attempts. Wait a minute, then try again.' : 'Signing in failed. Try again in a moment.');
+          this.passwordError.set(e.status === 401 ? 'Wrong username or password.' : e.status === 403 ? ERRORS['blocked'] : e.status === 429 ? 'Too many attempts. Wait a minute, then try again.' : 'Signing in failed. Try again in a moment.');
         },
       });
   }

@@ -13,6 +13,7 @@ export function explain(error: unknown): string {
   const code = (error as { error?: unknown })?.error;
   const messages: Record<string, string> = {
     'last-superadmin': 'Someone must stay superadmin. Make another rider superadmin first.',
+    'own-account': 'You cannot block your own account.',
     'role-name-taken': 'A role with this name already exists.',
     'role-name-invalid': 'Give the role a name (not "superadmin").',
     'locked-by-config': 'The server configuration keeps this off. Change it there first.',

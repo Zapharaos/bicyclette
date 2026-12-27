@@ -1,6 +1,6 @@
 # Production stack: prebuilt images from GHCR, nothing is built here.
 # The whole app is served on one port (BICYCLETTE_PORT): the frontend forwards /api to the backend.
-# Put a reverse proxy with HTTPS in front of it. Host-specific settings go in compose.override.yml (not versioned).
+# Put a reverse proxy with HTTPS in front of it: by default only this machine reaches the port (BICYCLETTE_BIND). Host-specific settings go in compose.override.yml (not versioned).
 # Deploying = ./deploy.sh <tag> (backup, restart; the backend migrates on start). Rolling back = ./deploy.sh rollback.
 name: bicyclette
 
@@ -65,7 +65,8 @@ services:
       PORT: "4000"
       API_PROXY_TARGET: http://backend:3000
     ports:
-      - "${BICYCLETTE_PORT:-8080}:4000"
+      # Reached directly, the app would believe any X-Forwarded-For, and the sign-in rate limit with it.
+      - "${BICYCLETTE_BIND:-127.0.0.1}:${BICYCLETTE_PORT:-8080}:4000"
     depends_on:
       backend:
         condition: service_healthy

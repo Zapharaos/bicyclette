@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"time"
@@ -24,7 +25,8 @@ type Router struct {
 	Router *chi.Mux
 }
 
-func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, fr *friends.Store, gr *grouprides.Store) *Router {
+// New builds the API. ping reports whether the database answers.
+func New(ping func(context.Context) error, a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, fr *friends.Store, gr *grouprides.Store) *Router {
 	r := chi.NewRouter()
 
 	// A good base middleware stack
@@ -58,7 +60,8 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 	}
 
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Get("/health", handlers.GetHealth)
+		r.Use(middleware.Compress(5)) // tracks are long JSON, about ten times smaller compressed
+		r.Get("/health", handlers.GetHealth(ping))
 
 		// Sign-in. Rate-limited per IP: each call starts or finishes an OAuth round trip.
 		r.Route("/auth", func(r chi.Router) {
@@ -122,6 +125,7 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 			r.Route("/admin", func(r chi.Router) {
 				r.With(adm.Require("admin.users.list")).Get("/users", adm.ListRiders)
 				r.With(adm.Require("admin.users.roles.update")).Put("/users/{id}/roles", adm.UpdateRiderRoles)
+				r.With(adm.Require("admin.users.block")).Put("/users/{id}/blocked", adm.BlockRider)
 				r.With(adm.Require("admin.roles.list")).Get("/roles", adm.ListRoles)
 				r.With(adm.Require("admin.roles.list")).Get("/permissions", adm.ListPermissions)
 				r.With(adm.Require("admin.roles.update")).Post("/roles", adm.CreateRole)

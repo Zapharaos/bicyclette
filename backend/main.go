@@ -67,7 +67,7 @@ func main() {
 	}
 
 	rts := routes.NewStore(db)
-	r := router.New(a, store, adminStore, rts, friends.NewStore(db), grouprides.NewStore(db, rts))
+	r := router.New(db.PingContext, a, store, adminStore, rts, friends.NewStore(db), grouprides.NewStore(db, rts))
 
 	srv := &http.Server{
 		Addr:    fmt.Sprintf("%s:%d", viper.GetString("server.host"), viper.GetInt("server.port")),

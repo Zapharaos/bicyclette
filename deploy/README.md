@@ -26,7 +26,10 @@ Fill in `.env` (public URL, secrets, Strava app, version), then:
 ./deploy.sh <version>   # a release tag, see the GitHub releases
 ```
 
-The app listens on `BICYCLETTE_PORT` (default `8080`). Point your reverse proxy to it.
+The app listens on `127.0.0.1:BICYCLETTE_PORT` (default port `8080`). Point your reverse proxy to it.
+If the proxy runs on another machine, or in a container that goes through the host, set `BICYCLETTE_BIND` to a private
+address of the host that only the proxy can reach. Do not open the port to the internet: whoever reaches it directly can
+fake their address and get around the sign-in rate limit.
 
 The backend refuses to start in production with a missing, placeholder or too short secret: it names the setting to fix in its logs (`docker compose logs backend`).
 
@@ -45,7 +48,7 @@ The backend refuses to start in production with a missing, placeholder or too sh
 ./deploy.sh v0.4.2 v0.4.1    # different frontend tag
 ```
 
-Each run first dumps the database to `backups/` (the last 20 are kept), records the current tags, then pulls and restarts.
+Each run first dumps the database to `backups/` (the last 20 are kept, readable by you only) and stops if the dump fails. It then records the current tags, then pulls and restarts.
 
 ## Roll back
 

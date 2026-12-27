@@ -36,6 +36,12 @@ type Stats struct {
 // ErrNoTrack means the file held fewer than two points with an elevation.
 var ErrNoTrack = errors.New("no track in the GPX file")
 
+// maxPoints is over 24 hours at one point a second.
+const maxPoints = 100_000
+
+// ErrTooLong means the file held more than maxPoints points.
+var ErrTooLong = errors.New("too many points in the GPX file")
+
 type gpxPoint struct {
 	Lat  float64    `xml:"lat,attr"`
 	Lon  float64    `xml:"lon,attr"`
@@ -43,46 +49,62 @@ type gpxPoint struct {
 	Time *time.Time `xml:"time"`
 }
 
-type gpxFile struct {
-	Metadata struct {
-		Name string `xml:"name"`
-	} `xml:"metadata"`
-	Tracks []struct {
-		Name     string `xml:"name"`
-		Segments []struct {
-			Points []gpxPoint `xml:"trkpt"`
-		} `xml:"trkseg"`
-	} `xml:"trk"`
-	Routes []struct {
-		Name   string     `xml:"name"`
-		Points []gpxPoint `xml:"rtept"`
-	} `xml:"rte"`
+// readGPX walks the file and keeps its points as they come, so a huge file is refused before it fills the memory.
+func readGPX(r io.Reader) (name string, track, route []gpxPoint, err error) {
+	var trackName, routeName string
+	names := map[string]*string{"metadata/name": &name, "trk/name": &trackName, "rte/name": &routeName}
+	lines := map[string]*[]gpxPoint{"trk/trkseg/trkpt": &track, "rte/rtept": &route}
+	dec := xml.NewDecoder(r)
+	var path []string // the open elements, the root first
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return "", nil, nil, err // io.EOF too: the root element was not closed, or is missing
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			path = append(path, t.Name.Local)
+			at := strings.Join(path[1:], "/")
+			if line := lines[at]; line != nil {
+				var p gpxPoint
+				if err := dec.DecodeElement(&p, &t); err != nil {
+					return "", nil, nil, err
+				}
+				if *line = append(*line, p); len(*line) > maxPoints {
+					return "", nil, nil, ErrTooLong
+				}
+			} else if n := names[at]; n != nil && *n == "" {
+				if err := dec.DecodeElement(n, &t); err != nil {
+					return "", nil, nil, err
+				}
+			} else {
+				continue
+			}
+			path = path[:len(path)-1] // DecodeElement read its end too
+		case xml.EndElement:
+			if path = path[:len(path)-1]; len(path) > 0 {
+				continue
+			}
+			if name == "" {
+				name = trackName
+			}
+			if name == "" && len(track) == 0 {
+				name = routeName
+			}
+			return name, track, route, nil
+		}
+	}
 }
 
 // ParseGPX reads the tracks (or, failing that, the planned routes) of a GPX file as one line.
-// Points without an elevation are skipped: the trainer needs the slope.
+// Points without a believable elevation are skipped: the trainer needs the slope.
 func ParseGPX(r io.Reader) (name string, points []Point, duration time.Duration, err error) {
-	var f gpxFile
-	if err := xml.NewDecoder(r).Decode(&f); err != nil {
+	name, raw, route, err := readGPX(r)
+	if err != nil {
 		return "", nil, 0, err
 	}
-	var raw []gpxPoint
-	name = f.Metadata.Name
-	for _, t := range f.Tracks {
-		if name == "" {
-			name = t.Name
-		}
-		for _, s := range t.Segments {
-			raw = append(raw, s.Points...)
-		}
-	}
 	if len(raw) == 0 {
-		for _, rt := range f.Routes {
-			if name == "" {
-				name = rt.Name
-			}
-			raw = append(raw, rt.Points...)
-		}
+		raw = route
 	}
 	var first, last *time.Time
 	for _, p := range raw {
@@ -92,7 +114,9 @@ func ParseGPX(r io.Reader) (name string, points []Point, duration time.Duration,
 			}
 			last = p.Time
 		}
-		if p.Ele == nil || p.Lat < -90 || p.Lat > 90 || p.Lon < -180 || p.Lon > 180 {
+		// Written so that NaN fails too. No road is 10 km high or deep, and a huge value would make the
+		// climbing infinite, which JSON cannot carry.
+		if p.Ele == nil || !(math.Abs(*p.Ele) <= 10000 && math.Abs(p.Lat) <= 90 && math.Abs(p.Lon) <= 180) {
 			continue
 		}
 		pt := Point{Lat: p.Lat, Lon: p.Lon, Ele: *p.Ele}

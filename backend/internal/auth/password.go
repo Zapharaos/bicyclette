@@ -37,6 +37,7 @@ type PasswordLoginRequest struct {
 //	@Success	200		{object}	ExchangeResponse
 //	@Failure	400		"Missing username or password"
 //	@Failure	401		{string}	string	"invalid-credentials"
+//	@Failure	403		{string}	string	"account-blocked"
 //	@Failure	429		"Too many attempts"
 //	@Router		/api/v1/auth/password/login [post]
 func (a *Auth) PasswordLogin(w http.ResponseWriter, r *http.Request) {
@@ -56,6 +57,10 @@ func (a *Auth) PasswordLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if bcrypt.CompareHashAndPassword(hash, []byte(in.Password)) != nil || !found {
 		http.Error(w, "invalid-credentials", http.StatusUnauthorized)
+		return
+	}
+	if user.Blocked { // only said to someone who knows the password
+		http.Error(w, "account-blocked", http.StatusForbidden)
 		return
 	}
 	token, err := a.issueToken(user.ID)

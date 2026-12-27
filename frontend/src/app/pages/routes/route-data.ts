@@ -8,6 +8,7 @@ export function explainImport(error: unknown): string {
   const messages: Record<string, string> = {
     'gpx-invalid': 'This is not a GPX file we can read.',
     'gpx-no-track': 'This GPX file has no track with elevations.',
+    'gpx-too-long': 'This GPX file is too long: 100,000 points at most.',
   };
   return (typeof code === 'string' && messages[code.trim()]) || 'That did not work. Try again in a moment.';
 }

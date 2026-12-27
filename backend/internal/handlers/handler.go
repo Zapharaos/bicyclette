@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/admin"
@@ -14,15 +16,25 @@ import (
 	"go.uber.org/zap"
 )
 
-// GetHealth reports that the server is up.
+// GetHealth reports that the server is up and its database answers.
 //
 //	@Id			GetHealth
 //	@Summary	Health check
 //	@Tags		Health
 //	@Success	200
+//	@Failure	503	"The database does not answer"
 //	@Router		/api/v1/health [get]
-func GetHealth(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(http.StatusOK)
+func GetHealth(ping func(context.Context) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second) // under the 5 s of the container healthcheck
+		defer cancel()
+		if err := ping(ctx); err != nil {
+			zap.L().Error("Health: database", zap.Error(err))
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}
 }
 
 // Me is the signed-in rider with the providers linked to the account.
