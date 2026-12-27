@@ -55,7 +55,7 @@ const MAP_KEY = 'ride-map';
         </div>
       </header>
 
-      <div class="relative h-1.5 shrink-0 rounded-full bg-raised short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="hud().progress" aria-valuemin="0" aria-valuemax="100">
+      <div class="relative h-1.5 shrink-0 rounded-full bg-[oklch(0.52_0.04_215)] short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="hud().progress" aria-valuemin="0" aria-valuemax="100">
         <div class="h-full rounded-full bg-go transition-[width] duration-300" [style.width.%]="hud().progress"></div>
         <!-- Once the road is known: before, their place on it would be far off the screen. -->
         @for (x of route() ? rivals() : []; track x.id) {
