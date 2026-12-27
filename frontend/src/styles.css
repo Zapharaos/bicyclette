@@ -3,6 +3,8 @@
 
 /* A phone on its side: the sidebar has little height, so it drops what it can spare. */
 @custom-variant short (@media (max-height: 480px));
+/* A phone held either way: a ride takes its whole screen. */
+@custom-variant phone (@media (width < 48rem) or (height <= 480px));
 
 /*
  * Ridden indoors, glanced at from a metre or two away, often in a dim room:
@@ -24,6 +26,24 @@
 }
 
 @layer base {
+  /*
+   * What the bottom of the screen takes: the menu, and the phone's own gesture bar below it.
+   * Beside a sidebar, or during a ride on a phone, only the gesture bar.
+   */
+  :root {
+    --nav-h: calc(4rem + env(safe-area-inset-bottom));
+
+    @variant md {
+      --nav-h: env(safe-area-inset-bottom);
+    }
+
+    &[data-focus] {
+      @variant phone {
+        --nav-h: env(safe-area-inset-bottom);
+      }
+    }
+  }
+
   html {
     color-scheme: dark;
     background: var(--color-ground);
@@ -35,6 +55,8 @@
 
   body {
     margin: 0;
+    /* The notch, on a phone on its side. */
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
     min-height: 100dvh;
     text-wrap: pretty;
   }
