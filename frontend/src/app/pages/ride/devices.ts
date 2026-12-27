@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { LucideBluetooth, LucideHeartPulse, LucideRefreshCw } from '@lucide/angular';
 
 import { SensorKind, SensorState, Sensors } from './trainer';
@@ -93,7 +93,7 @@ export class Devices {
   imports: [Devices, LucideBluetooth, LucideHeartPulse, LucideRefreshCw],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <button type="button" class="inline-flex min-h-11 items-center gap-3 rounded-full border border-line px-3.5 text-ink-muted transition-colors hover:border-ink hover:text-ink" (click)="panel.showModal()">
+    <button type="button" class="inline-flex min-h-11 items-center gap-3 rounded-full border border-line px-3.5 text-ink-muted transition-colors hover:border-ink hover:text-ink" (click)="open()">
       @for (d of lights; track d.kind) {
         @let state = sensors.state[d.kind]();
         <span class="inline-flex items-center gap-1.5" [class.text-go]="state === 'on'">
@@ -114,10 +114,15 @@ export class Devices {
 })
 export class SensorStatus {
   protected readonly sensors = inject(Sensors);
+  private readonly panel = viewChild.required<ElementRef<HTMLDialogElement>>('panel');
   protected readonly dot = dot;
   protected readonly lights = [
     { kind: 'trainer', label: 'Trainer' },
     { kind: 'hr', label: 'Heart rate' },
     { kind: 'cadence', label: 'Cadence' },
   ] as const;
+
+  open(): void {
+    this.panel().nativeElement.showModal();
+  }
 }

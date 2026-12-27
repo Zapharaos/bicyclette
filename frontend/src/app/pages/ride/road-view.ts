@@ -108,7 +108,7 @@ const LANE = 16;
     <!-- Riders off the stretch shown: a card each, ahead at the top, behind at the bottom. -->
     @for (side of [riders().ahead, riders().behind]; track $index) {
       @if (side.length) {
-        <ul class="pointer-events-none absolute right-3 flex flex-col items-end gap-1" [class.top-3]="$index === 0" [class.bottom-3]="$index === 1">
+        <ul class="pointer-events-none absolute right-3 flex flex-col items-end gap-1" [class]="$index ? 'bottom-3 short:in-data-focus:bottom-16' : 'top-3'">
           @for (c of side; track c.id) {
             <li class="flex items-center gap-1.5 rounded-lg border border-line bg-surface/85 px-2 py-1 text-xs tabular-nums">
               <span class="size-2 rounded-full" [style.background]="c.color"></span>
@@ -119,7 +119,8 @@ const LANE = 16;
       }
     }
     @if (place(); as p) {
-      <p class="pointer-events-none absolute inset-x-4 top-3 [text-shadow:0_1px_3px_var(--color-ground),0_0_12px_var(--color-ground)]" aria-live="polite">
+      <!-- Right of the map button, which the page around puts in the corner. -->
+      <p class="pointer-events-none absolute top-3 right-4 left-17 [text-shadow:0_1px_3px_var(--color-ground),0_0_12px_var(--color-ground)]" aria-live="polite">
         @if (p.street) { <span class="block truncate text-lg font-semibold">{{ p.street }}</span> }
         @if (p.area) { <span class="block truncate text-sm text-ink-muted">{{ p.area }}</span> }
       </p>

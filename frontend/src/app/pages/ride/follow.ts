@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, isDevMode, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { catchError, exhaustMap, of, timeout, timer } from 'rxjs';
@@ -27,7 +27,7 @@ export function followedDistance(r: RoutesLiveRide, sinceReceivedS: number): num
     @if (live(); as l) {
       <app-ride-view
         [name]="l.routeName" [route]="road()" [numbers]="numbers()" [distance]="distance()" [legs]="legCadence()" [rivals]="rivals()" [step]="l.step" [finished]="l.finished"
-        [trainer]="l.trainer" [start]="start()" [note]="l.elapsedS ? 'Resuming starts step ' + (l.step + 1) + '.' : ''" [problem]="problem()" [busy]="ending()" [disabled]="lost()"
+        [trainer]="l.trainer" [start]="start()" [note]="!l.trainer && !dev ? 'Connect the trainer on the other screen first.' : l.elapsedS ? 'Resuming starts step ' + (l.step + 1) + '.' : ''" [problem]="problem()" [busy]="ending()" [disabled]="lost()"
         (startPause)="send(l.running ? 'pause' : 'resume')" (end)="end(l.finished)" (shift)="send($event > 0 ? 'harder' : 'easier')"
       >
         @if (lost()) {
@@ -55,6 +55,7 @@ export class Follow {
   private readonly rides = inject(RidesService);
   private readonly routes = inject(RoutesService);
   private readonly router = inject(Router);
+  protected readonly dev = isDevMode();
   protected readonly problem = signal('');
   /** End was asked for: the riding screen is saving. */
   protected readonly ending = signal(false);
