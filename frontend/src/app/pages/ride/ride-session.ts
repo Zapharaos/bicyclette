@@ -453,7 +453,7 @@ export class RideSession {
   }
 
   private persistSamples(): void {
-    if (this.saving()) return;
+    if (!this.startedAt || this.saving()) return; // not started here: the samples stored may be another road's
     this.samplesSavedAt = Date.now();
     saveSamples(this.samples);
   }
