@@ -42,12 +42,13 @@ const MAP_KEY = 'ride-map';
         <div class="flex gap-2 max-sm:flex-auto">
           <!-- Ending is for a paused or finished ride: no End button to hit by mistake while riding. -->
           @if (busy() || finished() || (n.elapsed >= 1 && !n.running)) {
-            <button type="button" class="btn-quiet flex-1 justify-center disabled:opacity-50 sm:flex-none" [disabled]="busy() || disabled()" (click)="end.emit()">{{ busy() ? 'Saving…' : 'End' }}</button>
+            <button type="button" class="flex-1 justify-center disabled:opacity-50 sm:flex-none" [class]="finished() ? 'btn-go' : 'btn-quiet'" [disabled]="busy() || disabled()" (click)="end.emit()">{{ busy() ? 'Saving…' : finished() ? 'Save ride' : 'End' }}</button>
           }
           @if (start() === 'waiting') {
             <span class="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-line px-5 text-ink-muted tabular-nums sm:flex-none" role="status">{{ countdown() === null ? 'Waiting for the host' : 'Starting in ' + countdown() + ' s' }}</span>
           } @else if (!finished()) {
-            <button type="button" class="btn-go flex-1 justify-center gap-2 disabled:opacity-50 sm:min-w-32 sm:flex-none" [disabled]="busy() || disabled()" (click)="startPause.emit()">
+            <!-- Quiet while riding: the numbers come first. -->
+            <button type="button" class="flex-1 justify-center gap-2 disabled:opacity-50 sm:min-w-32 sm:flex-none" [class]="n.running ? 'btn-quiet bg-ground/80' : 'btn-go'" [disabled]="busy() || disabled()" (click)="startPause.emit()">
               @if (n.running) { <svg lucidePause class="size-5" aria-hidden="true"></svg> Pause } @else { @if (start() !== 'connect' && start() !== 'follow') { <svg lucidePlay class="size-5" aria-hidden="true"></svg> } {{ start() === 'connect' ? 'Connect a trainer' : start() === 'follow' ? 'Follow another screen' : n.elapsed ? 'Resume' : start() === 'host' ? 'Start the group ride' : 'Start' }} }
             </button>
           }
@@ -56,8 +57,9 @@ const MAP_KEY = 'ride-map';
 
       <div class="relative h-1.5 shrink-0 rounded-full bg-raised short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="hud().progress" aria-valuemin="0" aria-valuemax="100">
         <div class="h-full rounded-full bg-go transition-[width] duration-300" [style.width.%]="hud().progress"></div>
-        @for (x of rivals(); track x.id) {
-          <span class="absolute top-1/2 size-3 -translate-1/2 rounded-full border-2 border-ground transition-[left] duration-300" [style.background]="x.color" [style.left.%]="(x.distance / (route()?.distanceM || 1)) * 100" [title]="x.name"></span>
+        <!-- Once the road is known: before, their place on it would be far off the screen. -->
+        @for (x of route() ? rivals() : []; track x.id) {
+          <span class="absolute top-1/2 size-3 -translate-1/2 rounded-full border-2 border-ground transition-[left] duration-300" [style.background]="x.color" [style.left.%]="(x.distance / (route()!.distanceM || 1)) * 100" [title]="x.name"></span>
         }
       </div>
 
@@ -67,11 +69,11 @@ const MAP_KEY = 'ride-map';
       }
 
       <!-- short: a phone on its side keeps the numbers beside the road, not below the screen. -->
-      <div class="grid flex-1 gap-3 lg:grid-cols-[1fr_20rem] short:min-h-0 short:grid-cols-[1fr_18rem] short:grid-rows-[minmax(0,1fr)]! short:gap-2" [class]="n.running ? 'max-md:grid-rows-[minmax(7rem,1fr)_auto]' : 'max-md:grid-rows-[minmax(9rem,1fr)_auto]'">
+      <div class="grid flex-1 gap-3 lg:grid-cols-[1fr_20rem] short:min-h-0 short:grid-cols-[1fr_18rem] short:grid-rows-[minmax(0,1fr)]! short:gap-2" [class]="n.running ? 'max-md:grid-rows-[minmax(7rem,1fr)_auto] low:grid-rows-[minmax(5.5rem,1fr)_auto]!' : 'max-md:grid-rows-[minmax(9rem,1fr)_auto]'">
         <div class="relative md:h-80 lg:h-auto lg:min-h-80 short:h-auto short:min-h-0">
           @if (route(); as r) {
             @if (showMap()) {
-              <div class="absolute inset-0 rounded-2xl border border-line bg-ground p-6" role="img" aria-label="The whole route, with everyone on it"><app-route-outline [preview]="r.preview" [dots]="mapDots()" /></div>
+              <div class="absolute inset-0 rounded-2xl border border-line bg-ground p-6" role="img" aria-label="The whole route, with everyone on it"><app-route-outline [preview]="r.preview" [dots]="mapDots()" [done]="hud().progress / 100" /></div>
             } @else {
               <app-road-view class="absolute inset-0" [points]="r.points" [distance]="distance()" [cadence]="legs()" [speed]="n.speed" [place]="place()" [full]="full()" [others]="rivals()" />
             }
@@ -83,11 +85,12 @@ const MAP_KEY = 'ride-map';
             </div>
           }
           @if (finished()) {
-            <p class="pointer-events-none absolute inset-x-0 top-[max(33%,4.5rem)] text-center font-display text-3xl font-semibold uppercase tracking-wide text-go">Finish! Press End to save</p>
+            <p class="pointer-events-none absolute inset-x-4 top-[max(33%,4.5rem)] mx-auto w-fit rounded-2xl bg-ground/85 px-3 py-1 text-center font-display text-3xl font-semibold uppercase tracking-wide text-go">Finish!</p>
           } @else if (!n.running && !countdown()) {
-            <div class="pointer-events-none absolute inset-x-0 text-center" [class]="n.elapsed ? 'top-[max(33%,4.5rem)]' : 'top-[max(25%,4.5rem)]'">
+            <!-- On its own ground: the road runs behind it. -->
+            <div class="pointer-events-none absolute inset-x-4 mx-auto w-fit rounded-2xl bg-ground/85 px-3 py-1 text-center text-balance" [class]="n.elapsed ? 'top-[max(33%,4.5rem)]' : 'top-[max(25%,4.5rem)]'">
               <p class="font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">{{ n.elapsed ? 'Paused' : start() === 'host' ? 'Start when everyone is in' : start() === 'waiting' ? 'Waiting for the host' : start() === 'connect' || start() === 'follow' ? 'No trainer yet' : trainer() ? 'Pedal to start' : 'Press Start' }}</p>
-              @if (note()) { <p class="mt-2 text-ink-muted">{{ note() }}</p> }
+              @if (note()) { <p class="text-ink-muted">{{ note() }}</p> }
             </div>
           }
           <ng-content select="[road]" />
@@ -149,7 +152,7 @@ export class RideView {
     const r = this.route();
     if (!r) return [];
     const at = (d: number) => positionAt(r.points, d);
-    return [...this.rivals().map((x) => ({ ...at(x.distance), color: x.color, r: 3.5 })), { ...at(this.distance()), color: 'var(--color-go)', r: 5 }];
+    return [...this.rivals().map((x) => ({ ...at(x.distance), color: x.color, r: 3.5 })), { ...at(this.distance()), color: 'var(--color-go)', r: 5, me: true }];
   });
 
   constructor() {

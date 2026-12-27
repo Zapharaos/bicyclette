@@ -5,6 +5,8 @@
 @custom-variant short (@media (max-height: 480px));
 /* A phone held either way: a ride takes its whole screen. */
 @custom-variant phone (@media (width < 48rem) or (height <= 480px));
+/* A phone upright with little room for its text size (large text, small phone): the ride keeps its numbers, not the extras. */
+@custom-variant low (@media (width < 48rem) and (height < 36rem));
 
 /*
  * Ridden indoors, glanced at from a metre or two away, often in a dim room:

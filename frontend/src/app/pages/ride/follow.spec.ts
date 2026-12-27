@@ -51,9 +51,13 @@ describe('following a ride', () => {
     el.querySelector<HTMLButtonElement>('[aria-label="Harder gear"]')!.click();
     const sent = http.expectOne('/api/v1/rides/live/commands');
     expect(sent.request.body).toEqual({ action: 'harder' });
+    const gear = () => el.querySelector('app-live-panel [aria-live]')?.textContent;
+    fixture.detectChanges();
+    expect(gear()).toBe('8'); // at once, before the riding screen answers
     sent.flush(null, { status: 404, statusText: 'Not riding' });
     fixture.detectChanges();
     expect(el.textContent).toContain('did not reach the other device');
+    expect(gear()).toBe('7');
   });
 
   it('shows the ghost and friends on the road and the profile', async () => {

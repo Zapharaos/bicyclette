@@ -48,7 +48,7 @@ const LOST: Record<SensorKind, string> = {
       <app-ride-view
         [name]="r.name" [route]="r" [numbers]="numbers()" [distance]="smoothDistance()" [legs]="legCadence()" [rivals]="rivals()" [step]="part()" [finished]="finished()"
         [trainer]="!!trainerName()" [start]="start()" [countdown]="countdown()"
-        [note]="elapsed() ? 'Resuming starts step ' + (part() + 1) + '. You can merge it back below.' : setup()"
+        [note]="elapsed() ? 'Resuming starts step ' + (part() + 1) + '.' : setup()"
         [problem]="problem()" [busy]="saving()" [place]="place()" [full]="profile.fullRoad"
         (startPause)="waitingForGroup() ? startGroup() : start() === 'follow' ? router.navigate(['/ride/live']) : toggleRun()" (end)="end(r.id)" (shift)="shift($event)"
       >
@@ -190,7 +190,7 @@ const LOST: Record<SensorKind, string> = {
   styles: `
     /* The countdown, over the road and the rider: each number pops in and fades as the next comes. */
     .countdown {
-      font-size: clamp(7rem, 30vh, 15rem); font-weight: 700; line-height: 1; letter-spacing: -0.02em;
+      font-size: min(80cqh, 40cqw, 15rem); /* of the road, however low it is */ font-weight: 700; line-height: 1; letter-spacing: -0.02em;
       color: var(--color-go);
       animation: count 1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
     }
@@ -199,7 +199,7 @@ const LOST: Record<SensorKind, string> = {
       25% { transform: scale(1); opacity: 1; }
       100% { transform: scale(0.94); opacity: 1; }
     }
-    .veil { animation: veil 0.3s ease-out both; }
+    .veil { container-type: size; animation: veil 0.3s ease-out both; }
     @keyframes veil { from { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) { .countdown, .veil { animation: none; } }
     .options[open] { animation: rise 0.18s ease-out; }
@@ -737,7 +737,7 @@ export class RideSession {
         },
         error: () => {
           this.saving.set(false);
-          this.problem.set('The ride could not be saved. Check the connection and press End ride again.');
+          this.problem.set('The ride could not be saved. Check the connection and try again.');
         },
       });
   }

@@ -108,11 +108,11 @@ const LANE = 16;
     <!-- Riders off the stretch shown: a card each, ahead at the top, behind at the bottom. -->
     @for (side of [riders().ahead, riders().behind]; track $index) {
       @if (side.length) {
-        <ul class="pointer-events-none absolute right-3 flex flex-col items-end gap-1" [class]="$index ? 'bottom-3 short:in-data-focus:bottom-16' : 'top-3'">
+        <ul class="pointer-events-none absolute right-3 left-17 flex flex-col items-end gap-1" [class]="$index ? 'bottom-3 short:in-data-focus:bottom-16' : place() ? 'top-17' : 'top-3'">
           @for (c of side; track c.id) {
-            <li class="flex items-center gap-1.5 rounded-lg border border-line bg-surface/85 px-2 py-1 text-xs tabular-nums">
-              <span class="size-2 rounded-full" [style.background]="c.color"></span>
-              <span class="font-semibold">{{ c.name }}</span><span class="text-ink-muted">{{ c.gap }}</span>
+            <li class="flex max-w-full items-center gap-1.5 rounded-lg border border-line bg-surface/85 px-2 py-1 text-xs tabular-nums">
+              <span class="size-2 shrink-0 rounded-full" [style.background]="c.color"></span>
+              <span class="truncate font-semibold">{{ c.name }}</span><span class="shrink-0 text-ink-muted">{{ c.gap }}</span>
             </li>
           }
         </ul>
