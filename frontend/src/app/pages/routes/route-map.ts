@@ -8,13 +8,13 @@ import { Point } from './route-data';
 const GO = 'oklch(0.84 0.19 132)';
 const INK = 'oklch(0.96 0.012 200)';
 
-/** The track on a dark map, with start, finish and the chart's cursor. */
+/** The track on a dark map, with start, finish and the chart's cursor. Isolated: Leaflet's own z-indexes stay inside. */
 @Component({
   selector: 'app-route-map',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [LucidePlus, LucideMinus, LucideLocateFixed, LucideMaximize2, LucideMinimize2],
   host: {
-    class: 'relative block h-80 overflow-hidden rounded-2xl border border-line md:h-[28rem]',
+    class: 'relative isolate block h-80 overflow-hidden rounded-2xl border border-line md:h-[28rem]',
     role: 'region',
     'aria-label': 'Map of the route',
     '(document:fullscreenchange)': 'onFullscreen()',

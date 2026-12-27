@@ -106,7 +106,7 @@ import { hoursMinutes, km, metres } from '../routes/route-data';
 
         <section class="mt-8 sm:mt-10" aria-labelledby="stats-bests-title">
           <h2 id="stats-bests-title" class="section-title">Records</h2>
-          <ul class="mt-3 grid gap-3 sm:grid-cols-2">
+          <ul class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             @for (b of v.bests; track b.label) {
               <li class="rounded-2xl border border-line bg-surface px-4 py-3">
                 <p class="text-sm text-ink-muted">{{ b.label }}</p>

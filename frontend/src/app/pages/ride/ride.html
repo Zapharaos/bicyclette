@@ -88,7 +88,7 @@
       @if (!shown().length) {
         <p class="mt-4 text-ink-muted">No route matches. <button type="button" class="underline" (click)="query.set('')">Clear the search</button></p>
       }
-      <ul class="mt-3 grid gap-3 md:grid-cols-2">
+      <ul class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
         @for (x of shown(); track x.route.id) {
           <li>
             <a [routerLink]="['/ride', x.route.id]" class="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3 transition-colors hover:border-go hover:bg-raised sm:gap-4 sm:p-4">

@@ -55,7 +55,7 @@
       <p class="mt-6 text-ink-muted">No route matches. <button type="button" class="underline" (click)="query.set(''); level.set('')">Clear the search</button></p>
     }
     @if (list.length) {
-      <ul class="mt-6 grid gap-3 sm:grid-cols-2">
+      <ul class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
         @for (r of list; track r.id) {
           <li>
             <a
