@@ -51,9 +51,13 @@ describe('following a ride', () => {
     el.querySelector<HTMLButtonElement>('[aria-label="Harder gear"]')!.click();
     const sent = http.expectOne('/api/v1/rides/live/commands');
     expect(sent.request.body).toEqual({ action: 'harder' });
+    const gear = () => el.querySelector('app-live-panel [aria-live]')?.textContent;
+    fixture.detectChanges();
+    expect(gear()).toBe('8'); // at once, before the riding screen answers
     sent.flush(null, { status: 404, statusText: 'Not riding' });
     fixture.detectChanges();
     expect(el.textContent).toContain('did not reach the other device');
+    expect(gear()).toBe('7');
   });
 
   it('shows the ghost and friends on the road and the profile', async () => {
@@ -101,25 +105,17 @@ describe('following a ride', () => {
     expect(el.textContent).not.toContain('Start the group ride');
   });
 
-  it('keeps the controls shown after a tap on the road, until the ride pauses or starts', async () => {
-    const { fixture, http, el } = setup(Follow);
+  it('takes the whole phone screen while riding, not paused', async () => {
+    const { fixture, http } = setup(Follow);
     const hidden = () => document.documentElement.hasAttribute('data-focus');
-    const update = async (l: Partial<RoutesLiveRide>) => {
-      await vi.advanceTimersByTimeAsync(500);
-      http.expectOne('/api/v1/rides/live?follow=true').flush({ ...live, ...l });
-      fixture.detectChanges();
-    };
     await vi.advanceTimersByTimeAsync(0);
     http.expectOne('/api/v1/rides/live?follow=true').flush(live);
     fixture.detectChanges();
     expect(hidden()).toBe(true);
-    el.querySelector<HTMLButtonElement>('[aria-label="Show the controls"]')!.click();
+    await vi.advanceTimersByTimeAsync(500);
+    http.expectOne('/api/v1/rides/live?follow=true').flush({ ...live, running: false });
     fixture.detectChanges();
-    await update({ distanceM: 1010 });
     expect(hidden()).toBe(false);
-    await update({ running: false });
-    await update({ running: true });
-    expect(hidden()).toBe(true);
   });
 
   it('offers to join a ride on another screen, not one on this screen or one just left', async () => {

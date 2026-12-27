@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, effect, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DOCUMENT, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import { LucideLayers, LucideMap, LucidePause, LucidePlay } from '@lucide/angular';
 
 import { RoutesRoute } from '@core/api';
@@ -25,35 +25,41 @@ const MAP_KEY = 'ride-map';
   template: `
     @let n = numbers();
     <main class="mx-auto flex max-w-6xl flex-col gap-3 p-3 md:p-5 short:gap-2 short:p-2">
-      <header class="flex flex-wrap items-center gap-2 short:in-data-focus:hidden">
-        <div class="mr-auto min-w-0">
+      <!-- The first screen: on a phone the road takes what the rest leaves, so every number shows without scrolling. -->
+      <div class="relative flex flex-col gap-3 max-md:min-h-[calc(100dvh-1.5rem-var(--nav-h))] short:h-[calc(100dvh-1rem-var(--nav-h))] short:min-h-0! short:gap-2">
+      <!-- While riding, a phone keeps the sensors and Pause only; on its side they sit on the road. -->
+      <header class="flex flex-wrap items-center justify-between gap-2 short:in-data-focus:absolute short:in-data-focus:right-[19rem] short:in-data-focus:bottom-2 short:in-data-focus:left-2 short:in-data-focus:z-30">
+        <div class="mr-auto min-w-0 max-sm:flex-[1_1_60%] phone:in-data-focus:hidden">
           <h1 class="truncate font-display text-2xl font-semibold uppercase leading-tight">{{ name() }}</h1>
         </div>
         @if (step() > 1) {
-          <span class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-go/60 px-3.5 text-sm font-medium text-go" title="Each pause starts a new step.">
+          <span class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-go/60 px-3.5 text-sm font-medium text-go phone:in-data-focus:hidden" title="Each pause starts a new step.">
             <svg lucideLayers class="size-4" aria-hidden="true"></svg>Step {{ step() }}
           </span>
         }
         <ng-content select="[header]" />
-        <div class="flex basis-full gap-2 sm:basis-auto">
+        <!-- On a phone: beside the sensors, or on its own line when the labels are too long. -->
+        <div class="flex gap-2 max-sm:flex-auto">
           <!-- Ending is for a paused or finished ride: no End button to hit by mistake while riding. -->
           @if (busy() || finished() || (n.elapsed >= 1 && !n.running)) {
-            <button type="button" class="btn-quiet flex-1 justify-center disabled:opacity-50 sm:flex-none" [disabled]="busy() || disabled()" (click)="end.emit()">{{ busy() ? 'Saving…' : 'End' }}</button>
+            <button type="button" class="flex-1 justify-center disabled:opacity-50 sm:flex-none" [class]="finished() ? 'btn-go' : 'btn-quiet'" [disabled]="busy() || disabled()" (click)="end.emit()">{{ busy() ? 'Saving…' : finished() ? 'Save ride' : 'End' }}</button>
           }
           @if (start() === 'waiting') {
             <span class="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-line px-5 text-ink-muted tabular-nums sm:flex-none" role="status">{{ countdown() === null ? 'Waiting for the host' : 'Starting in ' + countdown() + ' s' }}</span>
           } @else if (!finished()) {
-            <button type="button" class="btn-go flex-1 justify-center gap-2 disabled:opacity-50 sm:min-w-32 sm:flex-none" [disabled]="busy() || disabled()" (click)="startPause.emit()">
-              @if (n.running) { <svg lucidePause class="size-5" aria-hidden="true"></svg> Pause } @else { <svg lucidePlay class="size-5" aria-hidden="true"></svg> {{ n.elapsed ? 'Resume' : start() === 'host' ? 'Start the group ride' : 'Start' }} }
+            <!-- Quiet while riding: the numbers come first. -->
+            <button type="button" class="flex-1 justify-center gap-2 disabled:opacity-50 sm:min-w-32 sm:flex-none" [class]="n.running ? 'btn-quiet bg-ground/80' : 'btn-go'" [disabled]="busy() || disabled()" (click)="startPause.emit()">
+              @if (n.running) { <svg lucidePause class="size-5" aria-hidden="true"></svg> Pause } @else { @if (start() !== 'connect' && start() !== 'follow') { <svg lucidePlay class="size-5" aria-hidden="true"></svg> } {{ start() === 'connect' ? 'Connect a trainer' : start() === 'follow' ? 'Follow another screen' : n.elapsed ? 'Resume' : start() === 'host' ? 'Start the group ride' : 'Start' }} }
             </button>
           }
         </div>
       </header>
 
-      <div class="relative h-1.5 shrink-0 rounded-full bg-raised short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="hud().progress" aria-valuemin="0" aria-valuemax="100">
+      <div class="relative h-1.5 shrink-0 rounded-full bg-[oklch(0.52_0.04_215)] short:in-data-focus:hidden" role="progressbar" aria-label="Route done" [attr.aria-valuenow]="hud().progress" aria-valuemin="0" aria-valuemax="100">
         <div class="h-full rounded-full bg-go transition-[width] duration-300" [style.width.%]="hud().progress"></div>
-        @for (x of rivals(); track x.id) {
-          <span class="absolute top-1/2 size-3 -translate-1/2 rounded-full border-2 border-ground transition-[left] duration-300" [style.background]="x.color" [style.left.%]="(x.distance / (route()?.distanceM || 1)) * 100" [title]="x.name"></span>
+        <!-- Once the road is known: before, their place on it would be far off the screen. -->
+        @for (x of route() ? rivals() : []; track x.id) {
+          <span class="absolute top-1/2 size-3 -translate-1/2 rounded-full border-2 border-ground transition-[left] duration-300" [style.background]="x.color" [style.left.%]="(x.distance / (route()!.distanceM || 1)) * 100" [title]="x.name"></span>
         }
       </div>
 
@@ -63,17 +69,11 @@ const MAP_KEY = 'ride-map';
       }
 
       <!-- short: a phone on its side keeps the numbers beside the road, not below the screen. -->
-      <div class="grid gap-3 lg:grid-cols-[1fr_20rem] short:h-[calc(100dvh-1rem)] short:grid-cols-[1fr_18rem] short:gap-2">
-        <!-- On a phone on its side, a tap on the road brings the header and menu back while riding. -->
-        <div class="relative h-[max(8rem,calc(100dvh-37rem))] sm:h-80 lg:h-auto lg:min-h-80 short:h-auto short:min-h-0">
-          @if (n.running) {
-            <button type="button" class="absolute inset-0 z-10 hidden short:block" [attr.aria-label]="showTop() ? 'Hide the controls' : 'Show the controls'" (click)="showTop.set(!showTop())">
-              <span class="absolute top-3 left-16 hidden min-h-11 items-center rounded-full border border-line bg-surface/80 px-3.5 text-sm text-ink-muted short:in-data-focus:inline-flex">Controls</span>
-            </button>
-          }
+      <div class="grid flex-1 gap-3 lg:grid-cols-[1fr_20rem] short:min-h-0 short:grid-cols-[1fr_18rem] short:grid-rows-[minmax(0,1fr)]! short:gap-2" [class]="n.running ? 'max-md:grid-rows-[minmax(7rem,1fr)_auto] low:grid-rows-[minmax(5.5rem,1fr)_auto]!' : 'max-md:grid-rows-[minmax(9rem,1fr)_auto]'">
+        <div class="relative md:h-80 lg:h-auto lg:min-h-80 short:h-auto short:min-h-0">
           @if (route(); as r) {
             @if (showMap()) {
-              <div class="absolute inset-0 rounded-2xl border border-line bg-ground p-6" role="img" aria-label="The whole route, with everyone on it"><app-route-outline [preview]="r.preview" [dots]="mapDots()" /></div>
+              <div class="absolute inset-0 rounded-2xl border border-line bg-ground p-6" role="img" aria-label="The whole route, with everyone on it"><app-route-outline [preview]="r.preview" [dots]="mapDots()" [done]="hud().progress / 100" /></div>
             } @else {
               <app-road-view class="absolute inset-0" [points]="r.points" [distance]="distance()" [cadence]="legs()" [speed]="n.speed" [place]="place()" [full]="full()" [others]="rivals()" />
             }
@@ -85,16 +85,18 @@ const MAP_KEY = 'ride-map';
             </div>
           }
           @if (finished()) {
-            <p class="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-3xl font-semibold uppercase tracking-wide text-go">Finish! Press End to save</p>
+            <p class="pointer-events-none absolute inset-x-4 top-[max(33%,4.5rem)] mx-auto w-fit rounded-2xl bg-ground/85 px-3 py-1 text-center font-display text-3xl font-semibold uppercase tracking-wide text-go">Finish!</p>
           } @else if (!n.running && !countdown()) {
-            <div class="pointer-events-none absolute inset-x-0 text-center" [class]="n.elapsed ? 'top-1/3' : 'top-1/4'">
-              <p class="font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">{{ n.elapsed ? 'Paused' : start() === 'host' ? 'Start when everyone is in' : start() === 'waiting' ? 'Waiting for the host' : trainer() ? 'Pedal to start' : 'Press Start' }}</p>
-              @if (note()) { <p class="mt-2 text-ink-muted">{{ note() }}</p> }
+            <!-- On its own ground: the road runs behind it. -->
+            <div class="pointer-events-none absolute inset-x-4 mx-auto w-fit rounded-2xl bg-ground/85 px-3 py-1 text-center text-balance" [class]="n.elapsed ? 'top-[max(33%,4.5rem)]' : 'top-[max(25%,4.5rem)]'">
+              <p class="font-display text-3xl font-semibold uppercase tracking-wide text-ink/80">{{ n.elapsed ? 'Paused' : start() === 'host' ? 'Start when everyone is in' : start() === 'waiting' ? 'Waiting for the host' : start() === 'connect' || start() === 'follow' ? 'No trainer yet' : trainer() ? 'Pedal to start' : 'Press Start' }}</p>
+              @if (note()) { <p class="text-ink-muted">{{ note() }}</p> }
             </div>
           }
           <ng-content select="[road]" />
         </div>
         <app-live-panel [hud]="hud()" [gear]="n.gear" [disabled]="disabled()" (shift)="shift.emit($event)" />
+      </div>
       </div>
       <ng-content />
     </main>
@@ -113,8 +115,11 @@ export class RideView {
   readonly step = input(1);
   readonly finished = input(false);
   readonly trainer = input(false);
-  /** Before a group ride starts: its host starts it, the others wait. */
-  readonly start = input<'ready' | 'host' | 'waiting'>('ready');
+  /**
+   * Before a group ride starts: its host starts it, the others wait.
+   * Without a trainer nothing moves: connect one, or follow the screen that can.
+   */
+  readonly start = input<'ready' | 'host' | 'waiting' | 'connect' | 'follow'>('ready');
   /** Seconds to a group's shared start. */
   readonly countdown = input<number | null>(null);
   /** Under Paused or Press Start. */
@@ -126,7 +131,7 @@ export class RideView {
   readonly disabled = input(false);
   readonly place = input<{ street: string; area: string } | null>(null);
   readonly full = input(false);
-  /** Start, pause or resume. */
+  /** Start, pause or resume, or what start asks for instead. */
   readonly startPause = output<void>();
   readonly end = output<void>();
   /** -1 or 1 gear. */
@@ -147,17 +152,13 @@ export class RideView {
     const r = this.route();
     if (!r) return [];
     const at = (d: number) => positionAt(r.points, d);
-    return [...this.rivals().map((x) => ({ ...at(x.distance), color: x.color, r: 3.5 })), { ...at(this.distance()), color: 'var(--color-go)', r: 5 }];
+    return [...this.rivals().map((x) => ({ ...at(x.distance), color: x.color, r: 3.5 })), { ...at(this.distance()), color: 'var(--color-go)', r: 5, me: true }];
   });
-
-  /** Its own signal: showTop must reset when this changes, not at each new number. */
-  private readonly running = computed(() => this.numbers().running);
-  /** While riding on a short screen the header and menu hide; a tap on the road shows them, until the next start or pause. */
-  protected readonly showTop = linkedSignal({ source: this.running, computation: () => false });
 
   constructor() {
     const root = inject(DOCUMENT).documentElement;
-    effect(() => root.toggleAttribute('data-focus', this.running() && !this.showTop() && !this.disabled()));
+    // While riding, a phone hides the menu: a missed tap on a gear must not leave the ride.
+    effect(() => root.toggleAttribute('data-focus', this.numbers().running && !this.disabled()));
     inject(DestroyRef).onDestroy(() => root.removeAttribute('data-focus'));
   }
 }

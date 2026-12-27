@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { rxResource } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
 import { LucideArrowUpRight, LucideFlag, LucideFlagOff, LucideGauge, LucideHeartPulse, LucideMerge, LucideMoveHorizontal, LucideRefreshCw, LucideTimer, LucideTrash2, LucideX, LucideZap } from '@lucide/angular';
 import { ask } from '@core/ui/confirm';
 
@@ -13,13 +14,15 @@ import { DIALOG_CLASS, ExportPanel } from './ride-export';
 @Component({
   selector: 'app-ride-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, ExportPanel, RouteMap, LucideX, LucideMerge, LucideFlag, LucideFlagOff, LucideTimer, LucideMoveHorizontal, LucideGauge, LucideArrowUpRight, LucideZap, LucideHeartPulse, LucideRefreshCw, LucideTrash2],
+  imports: [DatePipe, RouterLink, ExportPanel, RouteMap, LucideX, LucideMerge, LucideFlag, LucideFlagOff, LucideTimer, LucideMoveHorizontal, LucideGauge, LucideArrowUpRight, LucideZap, LucideHeartPulse, LucideRefreshCw, LucideTrash2],
   template: `
     <dialog #dialog [class]="dialogClass" closedby="any" (close)="closed.emit()" aria-labelledby="ride-dialog-title">
       @if (ride(); as r) {
         <header class="sticky top-0 z-10 flex items-start gap-3 border-b border-line bg-surface px-5 py-4">
           <div class="min-w-0 flex-1">
-            <h2 id="ride-dialog-title" class="truncate font-display text-2xl font-semibold uppercase leading-tight" [title]="r.routeName">{{ r.routeName }}</h2>
+            <h2 id="ride-dialog-title" class="truncate font-display text-2xl font-semibold uppercase leading-tight" [title]="r.routeName">
+              @if (r.routeId) { <a [routerLink]="['/routes', r.routeId]" (click)="close()" class="underline-offset-4 hover:text-go hover:underline">{{ r.routeName }}</a> } @else { {{ r.routeName }} }
+            </h2>
             <p class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted">
               {{ r.startedAt | date: 'EEEE d MMMM y, HH:mm' }}
               @if (r.completed) {

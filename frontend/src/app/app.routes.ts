@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 
 import { signedIn, signedOut } from '@core/auth/auth.guard';
+import { keepPausedRide } from '@pages/ride/paused-ride.guard';
 import { Shell } from '@pages/shell/shell';
 
 export const routes: Routes = [
@@ -36,7 +37,7 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', redirectTo: 'ride' },
       { path: 'ride', title: 'Ride · Bicyclette', loadComponent: () => import('@pages/ride/ride').then((m) => m.Ride) },
       { path: 'ride/live', title: 'Follow your ride · Bicyclette', loadComponent: () => import('@pages/ride/follow').then((m) => m.Follow) },
-      { path: 'ride/:id', title: 'Riding · Bicyclette', loadComponent: () => import('@pages/ride/ride-session').then((m) => m.RideSession) },
+      { path: 'ride/:id', title: 'Riding · Bicyclette', canActivate: [keepPausedRide], loadComponent: () => import('@pages/ride/ride-session').then((m) => m.RideSession) },
       { path: 'rides', title: 'Activities · Bicyclette', loadComponent: () => import('@pages/rides/rides').then((m) => m.Rides) },
       { path: 'routes', title: 'Routes · Bicyclette', loadComponent: () => import('@pages/routes/routes').then((m) => m.RoutesPage) },
       { path: 'routes/:id', title: 'Route · Bicyclette', loadComponent: () => import('@pages/routes/route-detail').then((m) => m.RouteDetail) },

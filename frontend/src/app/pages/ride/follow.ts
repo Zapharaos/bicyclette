@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, isDevMode, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { catchError, exhaustMap, of, timeout, timer } from 'rxjs';
@@ -7,7 +7,7 @@ import { RidesService, RoutesLiveRide, RoutesService } from '@core/api';
 import { ask } from '@core/ui/confirm';
 import { keepAwake } from '@core/ui/keep-awake';
 import { ElevationChart } from '../routes/elevation-chart';
-import { DEFAULT_PROFILE, NEUTRAL_GEAR } from './ride-physics';
+import { DEFAULT_PROFILE, GEARS, NEUTRAL_GEAR } from './ride-physics';
 import { RideNumbers, RideView } from './ride-view';
 
 /** Seconds without news before we stop moving the rider on and say so. */
@@ -27,8 +27,8 @@ export function followedDistance(r: RoutesLiveRide, sinceReceivedS: number): num
     @if (live(); as l) {
       <app-ride-view
         [name]="l.routeName" [route]="road()" [numbers]="numbers()" [distance]="distance()" [legs]="legCadence()" [rivals]="rivals()" [step]="l.step" [finished]="l.finished"
-        [trainer]="l.trainer" [start]="start()" [note]="l.elapsedS ? 'Resuming starts step ' + (l.step + 1) + '.' : ''" [problem]="problem()" [busy]="ending()" [disabled]="lost()"
-        (startPause)="send(l.running ? 'pause' : 'resume')" (end)="end(l.finished)" (shift)="send($event > 0 ? 'harder' : 'easier')"
+        [trainer]="l.trainer" [start]="start()" [note]="!l.trainer && !dev ? 'Connect the trainer on the other screen first.' : l.elapsedS ? 'Resuming starts step ' + (l.step + 1) + '.' : ''" [problem]="problem()" [busy]="ending()" [disabled]="lost()"
+        (startPause)="send(l.running ? 'pause' : 'resume')" (end)="end(l.finished)" (shift)="shiftGear($event)"
       >
         @if (lost()) {
           <p notice class="rounded-xl border border-stop/60 bg-stop/10 px-4 py-2" role="alert">No news from the other screen, trying again.</p>
@@ -55,12 +55,16 @@ export class Follow {
   private readonly rides = inject(RidesService);
   private readonly routes = inject(RoutesService);
   private readonly router = inject(Router);
+  protected readonly dev = isDevMode();
   protected readonly problem = signal('');
   /** End was asked for: the riding screen is saving. */
   protected readonly ending = signal(false);
 
   protected readonly live = signal<RoutesLiveRide | null>(null);
   private heardAt = performance.now();
+  /** The gear asked for here, shown at once: the other screen's answer takes up to a second, and waiting for it invites a second tap. */
+  private readonly askedGear = signal<number | null>(null);
+  private askedAt = 0;
   protected readonly lost = signal(false);
   /** Glides towards where the rider is, so the road does not step at each update. */
   protected readonly distance = signal(0);
@@ -96,7 +100,7 @@ export class Follow {
       heartRate: l?.heartRateBpm ?? 0,
       cadence: l?.cadenceRpm ?? 0,
       speed: l?.speedMs ?? 0,
-      gear: l?.gear ?? NEUTRAL_GEAR,
+      gear: this.askedGear() ?? l?.gear ?? NEUTRAL_GEAR,
       distance: l?.distanceM ?? 0,
       elapsed: l?.elapsedS ?? 0,
       climbed: l?.climbedM ?? 0,
@@ -124,6 +128,7 @@ export class Follow {
         if (l === undefined) return;
         this.heardAt = performance.now();
         this.live.set(l);
+        if (l?.gear === this.askedGear() || this.heardAt - this.askedAt > LOST_S * 1000) this.askedGear.set(null);
         if (!l && this.ending()) void this.router.navigate(['/rides']);
       });
     let frame = 0;
@@ -142,12 +147,19 @@ export class Follow {
     inject(DestroyRef).onDestroy(() => cancelAnimationFrame(frame));
   }
 
+  protected shiftGear(by: number): void {
+    this.askedGear.set(Math.max(1, Math.min(GEARS, this.numbers().gear + by)));
+    this.askedAt = performance.now();
+    this.send(by > 0 ? 'harder' : 'easier');
+  }
+
   /** The riding screen does it within a second, and the new gear or state comes back like the rest. */
   protected send(action: 'easier' | 'harder' | 'pause' | 'resume' | 'end'): void {
     this.problem.set('');
     this.rides.commandLiveRide({ action }).pipe(timeout(LOST_S * 1000)).subscribe({
       error: () => {
         this.ending.set(false);
+        this.askedGear.set(null);
         this.problem.set('That did not reach the other device. Try again.');
       },
     });

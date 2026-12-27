@@ -22,7 +22,7 @@ import { FriendRides } from './friend-rides';
           [attr.aria-pressed]="tab() === 'rides'"
           (click)="tab.set('rides')"
         >
-          <span class="tab-label">Rides</span>
+          Rides
         </button>
         <button
           type="button"
@@ -30,7 +30,7 @@ import { FriendRides } from './friend-rides';
           [attr.aria-pressed]="tab() === 'stats'"
           (click)="tab.set('stats')"
         >
-          <span class="tab-label">Statistics</span>
+          Statistics
         </button>
         <button
           type="button"
@@ -38,7 +38,7 @@ import { FriendRides } from './friend-rides';
           [attr.aria-pressed]="tab() === 'friends'"
           (click)="tab.set('friends')"
         >
-          <span class="tab-label">Friends</span>
+          Friends
         </button>
       </div>
       @if (tab() === 'stats') {

@@ -47,10 +47,10 @@ const LOST: Record<SensorKind, string> = {
     @if (route.value(); as r) {
       <app-ride-view
         [name]="r.name" [route]="r" [numbers]="numbers()" [distance]="smoothDistance()" [legs]="legCadence()" [rivals]="rivals()" [step]="part()" [finished]="finished()"
-        [trainer]="!!trainerName()" [start]="waitingForGroup() ? (canStartGroup() ? 'host' : 'waiting') : 'ready'" [countdown]="countdown()"
-        [note]="elapsed() ? 'Resuming starts step ' + (part() + 1) + '. You can merge it back below.' : setup()"
+        [trainer]="!!trainerName()" [start]="start()" [countdown]="countdown()"
+        [note]="elapsed() ? 'Resuming starts step ' + (part() + 1) + '.' : setup()"
         [problem]="problem()" [busy]="saving()" [place]="place()" [full]="profile.fullRoad"
-        (startPause)="waitingForGroup() ? startGroup() : toggleRun()" (end)="end(r.id)" (shift)="shift($event)"
+        (startPause)="waitingForGroup() ? startGroup() : start() === 'follow' ? router.navigate(['/ride/live']) : toggleRun()" (end)="end(r.id)" (shift)="shift($event)"
       >
         @if (!elapsed() && !finished()) {
           <button header type="button" class="relative grid size-11 place-items-center rounded-full border border-line text-ink-muted hover:bg-raised hover:text-ink" (click)="openOptions()" aria-haspopup="dialog" aria-label="Ghost and friends" title="Ghost and friends">
@@ -60,6 +60,11 @@ const LOST: Record<SensorKind, string> = {
         }
         @if (sensors.available) {
           <app-sensor-status header />
+        }
+        @if (!canRide() && !running() && !finished()) {
+          <p notice class="rounded-xl border border-line bg-surface px-4 py-2">
+            {{ sensors.available ? 'Your pedalling moves the ride: connect your trainer to start.' : 'This browser cannot connect a trainer. Open this route in Chrome or Edge on a computer or Android, then follow and control the ride from here.' }}
+          </p>
         }
         @if (ghostResult(); as res) {
           <p notice class="rounded-xl border border-go/60 bg-go/10 px-4 py-2 font-medium" role="status">{{ res }}</p>
@@ -175,7 +180,7 @@ const LOST: Record<SensorKind, string> = {
         </dialog>
 
         <div class="rounded-2xl border border-line bg-surface p-2">
-          <app-elevation-chart [points]="r.points" [speed]="avgSpeed()" [cursor]="index()" [riders]="rivals()" />
+          <app-elevation-chart [points]="r.points" [speed]="avgSpeed()" [riders]="riders()" />
         </div>
       </app-ride-view>
     } @else if (!route.error()) {
@@ -185,7 +190,7 @@ const LOST: Record<SensorKind, string> = {
   styles: `
     /* The countdown, over the road and the rider: each number pops in and fades as the next comes. */
     .countdown {
-      font-size: clamp(7rem, 30vh, 15rem); font-weight: 700; line-height: 1; letter-spacing: -0.02em;
+      font-size: min(80cqh, 40cqw, 15rem); /* of the road, however low it is */ font-weight: 700; line-height: 1; letter-spacing: -0.02em;
       color: var(--color-go);
       animation: count 1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
     }
@@ -194,7 +199,7 @@ const LOST: Record<SensorKind, string> = {
       25% { transform: scale(1); opacity: 1; }
       100% { transform: scale(0.94); opacity: 1; }
     }
-    .veil { animation: veil 0.3s ease-out both; }
+    .veil { container-type: size; animation: veil 0.3s ease-out both; }
     @keyframes veil { from { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) { .countdown, .veil { animation: none; } }
     .options[open] { animation: rise 0.18s ease-out; }
@@ -210,7 +215,7 @@ const LOST: Record<SensorKind, string> = {
 export class RideSession {
   private readonly routes = inject(RoutesService);
   private readonly rides = inject(RidesService);
-  private readonly router = inject(Router);
+  protected readonly router = inject(Router);
   /** From the URL (withComponentInputBinding). */
   readonly id = input.required<string>();
 
@@ -246,6 +251,8 @@ export class RideSession {
     const end = g.track.at(-1)?.[0] ?? 0;
     return [{ id: g.id, name: `${g.riderName}'s ghost`, distance: ghostDistance(g.track, this.elapsed()), ghost: true, moving: this.running() && this.elapsed() < end, color: GHOST_COLOR }, ...live];
   });
+  /** Everyone's dot on the profile, you included, as on the following screen. */
+  protected readonly riders = computed(() => [...this.rivals(), { id: 'me', name: 'You', distance: this.distance(), color: 'var(--color-go)', ghost: false }]);
   /** At the finish, against a ghost that finished too. */
   protected readonly ghostResult = computed(() => {
     const g = this.ghost();
@@ -266,6 +273,15 @@ export class RideSession {
   protected readonly problem = signal<string | null>(null);
   /** The trainer's name while paired or reconnecting, else null: the power slider stands in. */
   protected readonly trainerName = computed(() => (this.sensors.state.trainer() === 'off' ? null : this.sensors.name.trainer()));
+
+  protected readonly dev = isDevMode();
+  /** Only a trainer moves the ride, or the power slider while developing. */
+  protected readonly canRide = computed(() => !!this.trainerName() || this.dev);
+  protected readonly start = computed(() => {
+    if (this.waitingForGroup()) return this.canStartGroup() ? 'host' : 'waiting';
+    return this.canRide() ? 'ready' : this.sensors.available ? 'connect' : 'follow';
+  });
+  private readonly sensorStatus = viewChild(SensorStatus);
 
   protected readonly power = signal(0);
   /** 3-second smoothed power, what the rider reads. */
@@ -437,7 +453,7 @@ export class RideSession {
   }
 
   private persistSamples(): void {
-    if (this.saving()) return;
+    if (!this.startedAt || this.saving()) return; // not started here: the samples stored may be another road's
     this.samplesSavedAt = Date.now();
     saveSamples(this.samples);
   }
@@ -463,6 +479,7 @@ export class RideSession {
 
   /** Resuming after a pause starts a new step. */
   protected toggleRun(): void {
+    if (!this.running() && !this.canRide()) return this.sensorStatus()?.open();
     if (!this.running() && this.samples.at(-1)?.[8] === this.part()) this.part.update((p) => p + 1);
     this.running.set(!this.running());
   }
@@ -576,7 +593,6 @@ export class RideSession {
     if (id) this.groupApi.startGroupRide(id).subscribe({ next: () => this.shareGroupPosition(), error: () => this.problem.set('The group ride could not be started. Try again.') });
   }
 
-  protected readonly dev = isDevMode();
   private readonly locale = inject(LOCALE_ID);
   private readonly options = viewChild<ElementRef<HTMLDialogElement>>('options');
 
@@ -721,7 +737,7 @@ export class RideSession {
         },
         error: () => {
           this.saving.set(false);
-          this.problem.set('The ride could not be saved. Check the connection and press End ride again.');
+          this.problem.set('The ride could not be saved. Check the connection and try again.');
         },
       });
   }

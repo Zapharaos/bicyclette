@@ -1,8 +1,8 @@
-<!-- in-data-focus: a ride on a phone on its side takes the whole screen; see RideView. -->
-<div class="min-h-dvh pb-16 md:pb-0 md:pl-24 short:in-data-focus:p-0">
+<!-- in-data-focus: a ride on a phone takes the whole screen; see RideView. -->
+<div class="min-h-dvh pb-(--nav-h) md:pl-24 phone:in-data-focus:pl-0">
   <nav
     aria-label="Main"
-    class="fixed inset-x-0 bottom-0 z-10 flex h-16 short:in-data-focus:hidden border-t border-line bg-surface md:inset-y-0 md:right-auto md:h-auto md:w-24 md:flex-col md:overflow-y-auto md:border-t-0 md:border-r"
+    class="fixed inset-x-0 bottom-0 z-10 flex h-(--nav-h) pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] phone:in-data-focus:hidden border-t border-line bg-surface md:inset-y-0 md:right-auto md:h-auto md:w-[calc(6rem+env(safe-area-inset-left))] md:pr-0 md:flex-col md:overflow-y-auto md:border-t-0 md:border-r"
   >
     <a routerLink="/ride" class="hidden h-20 shrink-0 items-center justify-center text-go md:flex short:hidden!" aria-label="Bicyclette, go to Ride">
       <!-- Brand mark: a road bike. -->
@@ -10,7 +10,7 @@
       </svg>
     </a>
 
-    <ul class="flex flex-1 md:flex-col md:gap-1 md:px-2 md:pb-3">
+    <ul class="flex flex-1 p-1 md:flex-col md:gap-1 md:px-2 md:pt-0 md:pb-3">
       <li class="flex-1 md:flex-none">
         <a routerLink="/ride" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
           <svg lucideBike class="size-6" aria-hidden="true"></svg>
@@ -38,7 +38,8 @@
           }
         </a>
       </li>
-      <li class="flex-1 md:flex-none">
+      <!-- Phones reach Devices and Admin from Settings: the bottom bar keeps room for the everyday sections. -->
+      <li class="flex-1 max-md:hidden md:flex-none">
         <a routerLink="/devices" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">
           <svg lucideBluetooth class="size-6" aria-hidden="true"></svg>
           Devices
@@ -50,7 +51,6 @@
           Settings
         </a>
       </li>
-      <!-- Phones reach Admin from Settings: the bottom bar keeps room for the everyday sections. -->
       @if (isAdmin()) {
         <li class="flex-1 max-md:hidden md:flex-none">
           <a routerLink="/admin" routerLinkActive="active" ariaCurrentWhenActive="page" class="nav-link">

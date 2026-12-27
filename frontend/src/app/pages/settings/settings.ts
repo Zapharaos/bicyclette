@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSign
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { LucideBike, LucideChevronRight, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideShieldCheck, LucideUserRound, LucideWeight, LucideZap } from '@lucide/angular';
+import { LucideBike, LucideBluetooth, LucideChevronRight, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideShieldCheck, LucideUserRound, LucideWeight, LucideZap } from '@lucide/angular';
 import { finalize } from 'rxjs';
 
 import { AuthService, UserService } from '@core/api';
@@ -22,7 +22,7 @@ const LINK_ERRORS: Record<string, string> = {
 @Component({
   selector: 'app-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, RouterLink, LucideBike, LucideChevronRight, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideShieldCheck, LucideUserRound, LucideWeight, LucideZap],
+  imports: [DatePipe, FormsModule, RouterLink, LucideBike, LucideBluetooth, LucideChevronRight, LucideGauge, LucideHeartPulse, LucideKeyRound, LucideShieldCheck, LucideUserRound, LucideWeight, LucideZap],
   templateUrl: './settings.html',
 })
 export class Settings {

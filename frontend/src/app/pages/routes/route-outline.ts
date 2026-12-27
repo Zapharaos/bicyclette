@@ -10,11 +10,17 @@ const PAD = 8;
   template: `
     @if (shape(); as s) {
       <svg [attr.viewBox]="'0 0 ' + size + ' ' + size" class="block size-full" fill="none" aria-hidden="true">
-        <polyline [attr.points]="s.line" class="stroke-go" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+        @if (done() === null) {
+          <polyline [attr.points]="s.line" class="stroke-go" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+        } @else {
+          <!-- As on the road: what is left in pale blue, what is ridden in green. -->
+          <polyline [attr.points]="s.line" stroke="oklch(0.7 0.11 235)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <polyline [attr.points]="s.line" class="stroke-go" stroke-width="1.8" stroke-linejoin="round" pathLength="1" [attr.stroke-dasharray]="done() + ' 2'" />
+        }
         <circle [attr.cx]="s.start[0]" [attr.cy]="s.start[1]" r="3.5" class="fill-go" />
         <circle [attr.cx]="s.end[0]" [attr.cy]="s.end[1]" r="3.5" class="fill-surface stroke-go" stroke-width="2" vector-effect="non-scaling-stroke" />
         @for (d of s.dots; track $index) {
-          <circle [attr.cx]="d.x" [attr.cy]="d.y" [attr.r]="d.r" [attr.fill]="d.color" class="stroke-ground" stroke-width="1.5" />
+          <circle [attr.cx]="d.x" [attr.cy]="d.y" [attr.r]="d.r" [attr.fill]="d.color" [class]="d.me ? 'stroke-ink' : 'stroke-ground'" stroke-width="1.5" />
         }
       </svg>
     }
@@ -24,7 +30,9 @@ export class RouteOutline {
   /** [lat, lon] pairs. */
   readonly preview = input.required<number[][]>();
   /** Riders on it, drawn over the line; the last one on top. */
-  readonly dots = input<{ lat: number; lon: number; color: string; r?: number }[]>([]);
+  readonly dots = input<{ lat: number; lon: number; color: string; r?: number; me?: boolean }[]>([]);
+  /** Part ridden, 0 to 1; null when nobody is riding it. */
+  readonly done = input<number | null>(null);
 
   protected readonly size = SIZE;
 
@@ -47,7 +55,7 @@ export class RouteOutline {
     const placed = xy.map(at);
     const dots = this.dots().map((d) => {
       const [x, y] = at([d.lon * k, -d.lat]);
-      return { x, y, color: d.color, r: d.r ?? 4 };
+      return { x, y, color: d.color, r: d.r ?? 4, me: d.me };
     });
     return { line: placed.map((p) => p.join(',')).join(' '), start: placed[0], end: placed[placed.length - 1], dots };
   });

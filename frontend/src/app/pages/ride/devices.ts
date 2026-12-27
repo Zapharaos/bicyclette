@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { LucideBluetooth, LucideHeartPulse, LucideRefreshCw } from '@lucide/angular';
 
 import { SensorKind, SensorState, Sensors } from './trainer';
@@ -14,10 +15,15 @@ const FAILED: Record<SensorKind, string> = {
 /** Trainer, heart-rate and cadence rows: pair, see the status and a live reading to check it works. */
 @Component({
   selector: 'app-devices',
+  imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (!sensors.available) {
-      <p class="py-3 text-ink-muted">This browser cannot use Bluetooth: Firefox, Safari and every browser on iPhone or iPad lack it. Open Bicyclette in Chrome or Edge on a computer or Android to pair your trainer, heart-rate strap and cadence sensor. Open a route there with the same account: a Join button appears at the top of this screen, to follow and control the ride from here.</p>
+      <div class="py-3">
+        <p class="font-semibold">No Bluetooth in this browser</p>
+        <p class="mt-1 max-w-[60ch] text-ink-muted">Pair your devices and ride in Chrome or Edge, on a computer or Android (no browser on iPhone or iPad can). Signed in to the same account, you follow and control that ride from here.</p>
+        <a routerLink="/ride/live" class="btn-go mt-4">Follow a ride</a>
+      </div>
     } @else {
       <ul class="divide-y divide-line">
         @for (row of rows; track row.kind) {
@@ -93,7 +99,7 @@ export class Devices {
   imports: [Devices, LucideBluetooth, LucideHeartPulse, LucideRefreshCw],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <button type="button" class="inline-flex min-h-11 items-center gap-3 rounded-full border border-line px-3.5 text-ink-muted transition-colors hover:border-ink hover:text-ink" (click)="panel.showModal()">
+    <button type="button" class="inline-flex min-h-11 items-center gap-3 rounded-full border border-line px-3.5 text-ink-muted transition-colors hover:border-ink hover:text-ink" (click)="open()">
       @for (d of lights; track d.kind) {
         @let state = sensors.state[d.kind]();
         <span class="inline-flex items-center gap-1.5" [class.text-go]="state === 'on'">
@@ -114,10 +120,15 @@ export class Devices {
 })
 export class SensorStatus {
   protected readonly sensors = inject(Sensors);
+  private readonly panel = viewChild.required<ElementRef<HTMLDialogElement>>('panel');
   protected readonly dot = dot;
   protected readonly lights = [
     { kind: 'trainer', label: 'Trainer' },
     { kind: 'hr', label: 'Heart rate' },
     { kind: 'cadence', label: 'Cadence' },
   ] as const;
+
+  open(): void {
+    this.panel().nativeElement.showModal();
+  }
 }

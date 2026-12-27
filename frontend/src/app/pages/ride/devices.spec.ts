@@ -1,9 +1,12 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 
 import { Devices, SensorStatus } from './devices';
 import { Sensors } from './trainer';
 
 describe('Devices', () => {
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] }));
+
   function render(connect = () => Promise.resolve()) {
     const sensors = TestBed.inject(Sensors);
     Object.assign(sensors, { available: true, connect: vi.fn(connect) });
@@ -67,7 +70,7 @@ describe('Devices', () => {
     Object.assign(TestBed.inject(Sensors), { available: false });
     const fixture = TestBed.createComponent(Devices);
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Firefox, Safari');
+    expect(fixture.nativeElement.querySelector('a').getAttribute('href')).toBe('/ride/live');
     expect(fixture.nativeElement.textContent).toContain('Chrome or Edge');
   });
 

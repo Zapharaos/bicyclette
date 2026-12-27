@@ -64,21 +64,20 @@ import { hoursMinutes, km, metres } from '../routes/route-data';
                   >
                 } @else {
                   <span class="block">Distance, last {{ v.bars.length }} {{ period() }}s</span>
-                  <span class="text-xs">Hover or focus a bar for its figures</span>
+                  <span class="text-xs">Pick a bar to see its figures</span>
                 }
               </figcaption>
-              <ol class="mt-3 flex min-h-24 flex-1 items-end gap-1" (mouseleave)="hover.set(null)">
+              <ol class="mt-3 flex min-h-24 flex-1 gap-1" (mouseleave)="hover.set(null)">
                 @for (b of v.bars; track b.name; let last = $last; let i = $index) {
                   <li
                     tabindex="0"
-                    class="flex-1 rounded-t-md transition-colors outline-offset-2 focus-visible:outline-2 focus-visible:outline-go"
-                    [class.bg-go]="last || hover() === i"
-                    [class.bg-line]="!last && hover() !== i"
-                    [style.height.%]="b.m ? Math.max(6, b.share) : 3"
+                    class="relative flex-1 rounded-t-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-go"
                     (mouseenter)="hover.set(i)"
                     (focus)="hover.set(i)"
                     (blur)="hover.set(null)"
                   >
+                    <!-- The whole column answers, however short its bar. -->
+                    <span class="absolute inset-x-0 bottom-0 rounded-t-md transition-colors" [class]="last || hover() === i ? 'bg-go' : 'bg-line'" [style.height.%]="b.m ? Math.max(6, b.share) : 3"></span>
                     <span class="sr-only">{{ b.name }}: {{ b.label }} km, {{ b.rides }} rides</span>
                   </li>
                 }
@@ -106,7 +105,7 @@ import { hoursMinutes, km, metres } from '../routes/route-data';
 
         <section class="mt-8 sm:mt-10" aria-labelledby="stats-bests-title">
           <h2 id="stats-bests-title" class="section-title">Records</h2>
-          <ul class="mt-3 grid gap-3 sm:grid-cols-2">
+          <ul class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             @for (b of v.bests; track b.label) {
               <li class="rounded-2xl border border-line bg-surface px-4 py-3">
                 <p class="text-sm text-ink-muted">{{ b.label }}</p>

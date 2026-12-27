@@ -40,6 +40,15 @@
         <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="signingOut()" (click)="signOut()">{{ signingOut() ? 'Signing out…' : 'Sign out' }}</button>
       </section>
 
+      <a routerLink="/devices" class="mt-3 flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-go md:hidden">
+        <svg lucideBluetooth class="size-6 text-go" aria-hidden="true"></svg>
+        <span class="min-w-0 flex-1">
+          <span class="block font-semibold">Devices</span>
+          <span class="block text-sm text-ink-muted">Trainer, heart rate and cadence.</span>
+        </span>
+        <svg lucideChevronRight class="size-5 text-ink-muted" aria-hidden="true"></svg>
+      </a>
+
       @if (user.value()) {
         <form class="mt-3 rounded-2xl border border-line bg-surface p-4 sm:mt-4 sm:p-6" aria-labelledby="profile-title" (ngSubmit)="saveProfile()">
           <h2 id="profile-title" class="font-semibold">Profile</h2>
