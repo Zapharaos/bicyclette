@@ -48,6 +48,12 @@ describe('Admin', () => {
     expect(el.textContent).not.toContain('Sign-in');
   });
 
+  it('keeps the single sign-on settings for superadmins', async () => {
+    const { el } = await render(['admin.settings.update']);
+    expect(el.textContent).toContain('Sign-in');
+    expect(el.textContent).not.toContain('Single sign-on');
+  });
+
   it('says when the roles give no rights', async () => {
     const { el } = await render([]);
     expect(el.textContent).toContain('Your roles give you no admin rights.');

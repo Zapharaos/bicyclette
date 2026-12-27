@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -18,6 +19,7 @@ type ctxKey struct{}
 type session struct {
 	userID    uuid.UUID
 	jti       uuid.UUID
+	issuedAt  time.Time
 	expiresAt time.Time
 }
 
@@ -58,7 +60,10 @@ func (a *Auth) parseToken(raw string) (session, error) {
 	if err != nil {
 		return session{}, err
 	}
-	return session{userID: userID, jti: jti, expiresAt: claims.ExpiresAt.Time}, nil
+	if claims.IssuedAt == nil {
+		return session{}, errors.New("token without issue time") // a password change could not revoke it
+	}
+	return session{userID: userID, jti: jti, issuedAt: claims.IssuedAt.Time, expiresAt: claims.ExpiresAt.Time}, nil
 }
 
 // Middleware lets a request through only with a valid, not signed-out "Authorization: Bearer <jwt>".
@@ -74,7 +79,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		revoked, err := a.users.IsTokenRevoked(r.Context(), s.jti)
+		revoked, err := a.users.IsTokenRevoked(r.Context(), s.userID, s.jti, s.issuedAt)
 		if err != nil {
 			zap.L().Error("Cannot check token revocation", zap.Error(err))
 			w.WriteHeader(http.StatusInternalServerError)

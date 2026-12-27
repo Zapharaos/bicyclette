@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"go.uber.org/zap"
@@ -70,17 +71,18 @@ type PasswordChangeRequest struct {
 	New     string `json:"new" validate:"required"`
 }
 
-// ChangePassword replaces the signed-in rider's password.
+// ChangePassword replaces the signed-in rider's password and signs out their other sessions.
 //
 //	@Id				ChangePassword
 //	@Summary		Change the password
+//	@Description	Signs out every other session of the rider.
 //	@Tags			User
 //	@Accept			json
 //	@Security		Bearer
 //	@Param			request	body		PasswordChangeRequest	true	"Current and new password"
 //	@Success		204
 //	@Failure		400		{string}	string	"password-too-weak"
-//	@Failure		401		{string}	string	"invalid-credentials"
+//	@Failure		403		{string}	string	"invalid-credentials"
 //	@Failure		409		{string}	string	"no-password"
 //	@Router			/api/v1/user/password [put]
 func (a *Auth) ChangePassword(w http.ResponseWriter, r *http.Request) {
@@ -89,8 +91,8 @@ func (a *Auth) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	userID, _ := UserID(r.Context())
-	hash, err := a.users.PasswordHash(r.Context(), userID)
+	s := r.Context().Value(ctxKey{}).(session)
+	hash, err := a.users.PasswordHash(r.Context(), s.userID)
 	if err != nil {
 		zap.L().Error("ChangePassword", zap.Error(err))
 		w.WriteHeader(http.StatusInternalServerError)
@@ -101,7 +103,7 @@ func (a *Auth) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if bcrypt.CompareHashAndPassword(hash, []byte(in.Current)) != nil {
-		http.Error(w, "invalid-credentials", http.StatusUnauthorized)
+		http.Error(w, "invalid-credentials", http.StatusForbidden) // not 401: the app signs out on a 401
 		return
 	}
 	// bcrypt reads at most 72 bytes; longer would be silently cut.
@@ -114,7 +116,7 @@ func (a *Auth) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	if err := a.users.SetPassword(r.Context(), userID, newHash); err != nil {
+	if err := a.users.SetPassword(r.Context(), s.userID, newHash, s.jti, time.Now()); err != nil {
 		zap.L().Error("ChangePassword: store", zap.Error(err))
 		w.WriteHeader(http.StatusInternalServerError)
 		return

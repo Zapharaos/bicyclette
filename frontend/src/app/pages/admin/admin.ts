@@ -71,7 +71,7 @@ export class Admin {
     [
       { id: 'sign-in', label: 'Sign-in', permission: 'admin.settings.update' },
       { id: 'strava', label: 'Strava', permission: 'admin.settings.update' },
-      { id: 'sso', label: 'Single sign-on', permission: 'admin.settings.update' },
+      { id: 'sso', label: 'Single sign-on', permission: '*' },
       { id: 'riders', label: 'Riders', permission: 'admin.users.list' },
       { id: 'roles', label: 'Roles', permission: 'admin.roles.list' },
     ].filter((t) => this.allows(t.permission)),

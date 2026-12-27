@@ -129,8 +129,9 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 				r.With(adm.Require("admin.roles.update")).Delete("/roles/{id}", adm.RemoveRole)
 				r.With(adm.Require("admin.settings.update")).Get("/settings/sign-in", a.GetSwitches)
 				r.With(adm.Require("admin.settings.update")).Put("/settings/sign-in", a.SetSwitches)
-				r.With(adm.Require("admin.settings.update")).Get("/settings/sso", a.GetSSO)
-				r.With(adm.Require("admin.settings.update")).Put("/settings/sso", a.SetSSO)
+				// These settings decide who becomes superadmin, so only a superadmin has them.
+				r.With(adm.Require("*")).Get("/settings/sso", a.GetSSO)
+				r.With(adm.Require("*")).Put("/settings/sso", a.SetSSO)
 				r.With(adm.Require("admin.settings.update")).Get("/settings/strava", a.GetStravaApp)
 				r.With(adm.Require("admin.settings.update")).Put("/settings/strava", a.SetStravaApp)
 			})

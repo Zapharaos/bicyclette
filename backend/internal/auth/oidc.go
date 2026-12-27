@@ -3,12 +3,14 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/users"
 	"github.com/coreos/go-oidc/v3/oidc"
+	"go.uber.org/zap"
 	"golang.org/x/oauth2"
 )
 
@@ -83,14 +85,14 @@ func (c *oidcClient) account(ctx context.Context, s OIDCSettings, code string, f
 		return externalAccount{}, err
 	}
 	// Some providers only put email or picture in the userinfo answer: it fills the missing claims.
-	if info, err := provider.UserInfo(ctx, oauth2.StaticTokenSource(tok)); err == nil {
-		extra := map[string]any{}
-		if info.Claims(&extra) == nil && (extra["sub"] == nil || extra["sub"] == claims["sub"]) {
-			for k, v := range extra {
-				if _, ok := claims[k]; !ok {
-					claims[k] = v
-				}
-			}
+	if provider.UserInfoEndpoint() != "" {
+		if extra, err := userInfo(ctx, provider, tok, idToken.Subject); err == nil {
+			mergeUserInfo(claims, extra)
+		} else if s.usesRoles() && claimRoles(claims, s.RolesClaim) == nil {
+			// Unknown roles are not "no roles": going on would remove the managed ones.
+			return externalAccount{}, fmt.Errorf("userinfo, needed for the roles: %w", err)
+		} else {
+			zap.L().Warn("OIDC userinfo failed, using the ID token alone", zap.Error(err))
 		}
 	}
 
@@ -120,6 +122,33 @@ func (c *oidcClient) account(ctx context.Context, s OIDCSettings, code string, f
 		emailVerified: verified,
 		roles:         roles,
 	}, nil
+}
+
+func userInfo(ctx context.Context, provider *oidc.Provider, tok *oauth2.Token, subject string) (map[string]any, error) {
+	info, err := provider.UserInfo(ctx, oauth2.StaticTokenSource(tok))
+	if err != nil {
+		return nil, err
+	}
+	if info.Subject != subject {
+		return nil, errors.New("userinfo is about another user")
+	}
+	extra := map[string]any{}
+	return extra, info.Claims(&extra)
+}
+
+// mergeUserInfo fills the claims missing from the ID token. email_verified only counts for
+// the email it came with: it must not vouch for a different one in the ID token.
+func mergeUserInfo(claims, extra map[string]any) {
+	if email, ok := claims["email"].(string); ok {
+		if other, _ := extra["email"].(string); !strings.EqualFold(email, other) {
+			delete(extra, "email_verified")
+		}
+	}
+	for k, v := range extra {
+		if _, ok := claims[k]; !ok {
+			claims[k] = v
+		}
+	}
 }
 
 // claimRoles reads the roles at a claim path ("groups", "realm_access.roles", `\.` for a

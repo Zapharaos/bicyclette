@@ -25,7 +25,7 @@ const MIN_LENGTH = 10;
         <label class="flex flex-col gap-1">
           <span class="text-sm">New password</span>
           <input name="new" type="password" required [minlength]="min" autocomplete="new-password" aria-describedby="new-help" class="min-h-11 rounded-xl border border-line bg-raised px-4" [ngModel]="next()" (ngModelChange)="next.set($event)" />
-          <span id="new-help" class="text-sm text-ink-muted">At least {{ min }} characters.</span>
+          <span id="new-help" class="text-sm text-ink-muted">At least {{ min }} characters. Your other devices will be signed out.</span>
         </label>
         <label class="flex flex-col gap-1">
           <span class="text-sm">New password again</span>
@@ -60,7 +60,7 @@ export class ChangePassword {
       next: () => this.leave(),
       error: (e: { status?: number }) => {
         this.saving.set(false);
-        this.error.set(e.status === 401 ? 'The current password is wrong.' : e.status === 400 ? `Use at least ${MIN_LENGTH} characters, different from the current password.` : 'Saving failed. Try again in a moment.');
+        this.error.set(e.status === 403 ? 'The current password is wrong.' : e.status === 400 ? `Use at least ${MIN_LENGTH} characters, different from the current password.` : 'Saving failed. Try again in a moment.');
       },
     });
   }

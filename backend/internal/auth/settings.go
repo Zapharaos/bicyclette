@@ -200,7 +200,7 @@ func SettingsFromConfig() Settings {
 			Enabled:              viper.GetBool("auth.oidc.enabled"),
 			ProviderName:         viper.GetString("auth.oidc.provider_name"),
 			IconURL:              iconURL(viper.GetString("auth.oidc.icon_url")),
-			IssuerURL:            strings.TrimRight(viper.GetString("auth.oidc.issuer_url"), "/"),
+			IssuerURL:            strings.TrimSpace(viper.GetString("auth.oidc.issuer_url")),
 			ClientID:             viper.GetString("auth.oidc.client_id"),
 			ClientSecret:         viper.GetString("auth.oidc.client_secret"),
 			RedirectURL:          viper.GetString("auth.oidc.redirect_url"),
@@ -226,6 +226,11 @@ func iconURL(raw string) string {
 
 func (o OIDCSettings) usable() bool {
 	return o.Enabled && o.IssuerURL != "" && o.ClientID != "" && o.RedirectURL != ""
+}
+
+// usesRoles reports whether a sign-in depends on the provider roles.
+func (o OIDCSettings) usesRoles() bool {
+	return len(o.AllowedRoles) > 0 || len(o.AdminRoles) > 0 || len(o.RoleMapping) > 0
 }
 
 func (s Settings) linkable(provider string) bool {

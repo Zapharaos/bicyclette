@@ -75,10 +75,10 @@ type Store interface {
 	// UpdateProfile saves the rider's own names and picture and answers the updated user.
 	// An empty username keeps the current one; ErrUsernameTaken when another rider has it.
 	UpdateProfile(ctx context.Context, id uuid.UUID, p Profile) (User, error)
-	// SetPassword stores a new password hash.
-	SetPassword(ctx context.Context, id uuid.UUID, hash []byte) error
+	// SetPassword stores a new password hash and refuses the user's JWTs issued before at, except keep.
+	SetPassword(ctx context.Context, id uuid.UUID, hash []byte, keep uuid.UUID, at time.Time) error
 	// RevokeToken refuses the JWT with this id from now until it expires.
 	RevokeToken(ctx context.Context, jti uuid.UUID, expiresAt time.Time) error
-	// IsTokenRevoked reports whether the JWT with this id was signed out.
-	IsTokenRevoked(ctx context.Context, jti uuid.UUID) (bool, error)
+	// IsTokenRevoked reports whether the user's JWT was signed out, by itself or by a password change.
+	IsTokenRevoked(ctx context.Context, userID, jti uuid.UUID, issuedAt time.Time) (bool, error)
 }

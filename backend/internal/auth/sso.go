@@ -50,11 +50,11 @@ type SSOSettingsInput struct {
 	ClientSecret string `json:"clientSecret"`
 }
 
-// GetSSO answers the SSO settings in effect (permission admin.settings.update).
+// GetSSO answers the SSO settings in effect (superadmin: they decide who is superadmin).
 //
 //	@Id				GetSSOSettings
 //	@Summary		Single sign-on settings
-//	@Description	Permission admin.settings.update. The configuration's auth.oidc until saved here.
+//	@Description	Superadmin only. The configuration's auth.oidc until saved here.
 //	@Tags			Admin
 //	@Security		Bearer
 //	@Produce		json
@@ -72,11 +72,11 @@ func (a *Auth) GetSSO(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// SetSSO saves the SSO settings (permission admin.settings.update).
+// SetSSO saves the SSO settings (superadmin only).
 //
 //	@Id				SetSSOSettings
 //	@Summary		Change the single sign-on settings
-//	@Description	Permission admin.settings.update. An empty clientSecret keeps the current one.
+//	@Description	Superadmin only. An empty clientSecret keeps the current one.
 //	@Tags			Admin
 //	@Security		Bearer
 //	@Accept			json
@@ -94,7 +94,8 @@ func (a *Auth) SetSSO(w http.ResponseWriter, r *http.Request) {
 	}
 	s := in.OIDCSettings
 	s.ProviderName = strings.TrimSpace(s.ProviderName)
-	s.IssuerURL = strings.TrimRight(strings.TrimSpace(s.IssuerURL), "/")
+	// A trailing slash is part of the issuer: discovery compares it exactly.
+	s.IssuerURL = strings.TrimSpace(s.IssuerURL)
 	s.ClientID = strings.TrimSpace(s.ClientID)
 	s.RedirectURL = strings.TrimSpace(s.RedirectURL)
 	s.RolesClaim = strings.TrimSpace(s.RolesClaim)

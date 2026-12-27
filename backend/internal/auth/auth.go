@@ -30,6 +30,7 @@ const (
 	providerStrava = "strava"
 	providerOIDC   = "oidc"
 	stateTTL       = 10 * time.Minute
+	stateCookie    = "oauth_state"
 	ticketTTL      = time.Minute
 )
 
@@ -104,7 +105,7 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		a.toLogin(w, r, "provider-disabled")
 		return
 	}
-	target, err := a.startFlow(r.Context(), flowState{Provider: provider})
+	target, err := a.startFlow(r.Context(), w, flowState{Provider: provider})
 	if err != nil {
 		zap.L().Error("Sign-in: start", zap.String("provider", provider), zap.Error(err))
 		a.toLogin(w, r, "provider-unavailable")
@@ -141,7 +142,7 @@ func (a *Auth) Link(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID, _ := UserID(r.Context())
-	target, err := a.startFlow(r.Context(), flowState{Provider: provider, LinkUser: userID})
+	target, err := a.startFlow(r.Context(), w, flowState{Provider: provider, LinkUser: userID})
 	if err != nil {
 		zap.L().Error("Link: start", zap.String("provider", provider), zap.Error(err))
 		w.WriteHeader(http.StatusBadGateway)
@@ -150,7 +151,9 @@ func (a *Auth) Link(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, LinkResponse{URL: target})
 }
 
-func (a *Auth) startFlow(ctx context.Context, fs flowState) (string, error) {
+// startFlow answers the provider URL to open, and ties it to this browser with a cookie:
+// a URL sent to someone else must not sign them in, or link their account, for its author.
+func (a *Auth) startFlow(ctx context.Context, w http.ResponseWriter, fs flowState) (string, error) {
 	state, err := randomToken()
 	if err != nil {
 		return "", err
@@ -176,6 +179,11 @@ func (a *Auth) startFlow(ctx context.Context, fs flowState) (string, error) {
 	}
 	raw, _ := json.Marshal(fs)
 	a.states.put(state, string(raw), stateTTL)
+	http.SetCookie(w, &http.Cookie{
+		Name: stateCookie, Value: state, Path: "/api/v1/auth", MaxAge: int(stateTTL.Seconds()),
+		HttpOnly: true, Secure: strings.HasPrefix(a.appURL, "https://"),
+		SameSite: http.SameSiteLaxMode, // Lax: the provider sends the browser back from another site
+	})
 	return target, nil
 }
 
@@ -195,6 +203,10 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
 	q := r.URL.Query()
 
+	if c, err := r.Cookie(stateCookie); err != nil || c.Value != q.Get("state") {
+		a.toLogin(w, r, "expired") // started in another browser
+		return
+	}
 	raw, ok := a.states.pop(q.Get("state"))
 	var fs flowState
 	if !ok || json.Unmarshal([]byte(raw), &fs) != nil || fs.Provider != provider {

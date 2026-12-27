@@ -158,8 +158,9 @@ func (p *Postgres) PasswordHash(ctx context.Context, id uuid.UUID) ([]byte, erro
 	return hash, err
 }
 
-func (p *Postgres) SetPassword(ctx context.Context, id uuid.UUID, hash []byte) error {
-	_, err := p.db.ExecContext(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, id, string(hash))
+func (p *Postgres) SetPassword(ctx context.Context, id uuid.UUID, hash []byte, keep uuid.UUID, at time.Time) error {
+	_, err := p.db.ExecContext(ctx, `UPDATE users SET password_hash = $2, kept_session = $3, sessions_revoked_at = $4
+		WHERE id = $1`, id, string(hash), keep, at)
 	return err
 }
 
@@ -173,9 +174,11 @@ func (p *Postgres) RevokeToken(ctx context.Context, jti uuid.UUID, expiresAt tim
 	return err
 }
 
-func (p *Postgres) IsTokenRevoked(ctx context.Context, jti uuid.UUID) (bool, error) {
+func (p *Postgres) IsTokenRevoked(ctx context.Context, userID, jti uuid.UUID, issuedAt time.Time) (bool, error) {
 	var revoked bool
-	err := p.db.GetContext(ctx, &revoked, `SELECT EXISTS (SELECT 1 FROM revoked_tokens WHERE jti = $1)`, jti)
+	// shortcut: JWT times are whole seconds, so a sign-in within the second of a password change is refused too; signing in again works.
+	err := p.db.GetContext(ctx, &revoked, `SELECT EXISTS (SELECT 1 FROM revoked_tokens WHERE jti = $1)
+		OR EXISTS (SELECT 1 FROM users WHERE id = $2 AND sessions_revoked_at > $3 AND kept_session <> $1)`, jti, userID, issuedAt)
 	return revoked, err
 }
 

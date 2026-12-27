@@ -45,6 +45,7 @@ export class UserService extends BaseService {
 
     /**
      * Change the password
+     * Signs out every other session of the rider.
      * @endpoint put /api/v1/user/password
      * @param authPasswordChangeRequest Current and new password
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.

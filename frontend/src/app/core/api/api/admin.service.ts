@@ -129,7 +129,7 @@ export class AdminService extends BaseService {
 
     /**
      * Single sign-on settings
-     * Permission admin.settings.update. The configuration\&#39;s auth.oidc until saved here.
+     * Superadmin only. The configuration\&#39;s auth.oidc until saved here.
      * @endpoint get /api/v1/admin/settings/sso
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
      * @param reportProgress flag to report request and response progress.
@@ -524,7 +524,7 @@ export class AdminService extends BaseService {
 
     /**
      * Change the single sign-on settings
-     * Permission admin.settings.update. An empty clientSecret keeps the current one.
+     * Superadmin only. An empty clientSecret keeps the current one.
      * @endpoint put /api/v1/admin/settings/sso
      * @param authSSOSettingsInput Settings
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.

@@ -32,10 +32,17 @@ type memStore struct {
 	identities map[string]users.Identity
 	revoked    map[uuid.UUID]bool
 	passwords  map[uuid.UUID][]byte
+	cutoffs    map[uuid.UUID]cutoff
+}
+
+// cutoff refuses the JWTs issued before at, except keep.
+type cutoff struct {
+	keep uuid.UUID
+	at   time.Time
 }
 
 func newMemStore() *memStore {
-	return &memStore{users: map[uuid.UUID]users.User{}, identities: map[string]users.Identity{}, revoked: map[uuid.UUID]bool{}, passwords: map[uuid.UUID][]byte{}}
+	return &memStore{users: map[uuid.UUID]users.User{}, identities: map[string]users.Identity{}, revoked: map[uuid.UUID]bool{}, passwords: map[uuid.UUID][]byte{}, cutoffs: map[uuid.UUID]cutoff{}}
 }
 
 func (m *memStore) RevokeToken(_ context.Context, jti uuid.UUID, _ time.Time) error {
@@ -45,10 +52,11 @@ func (m *memStore) RevokeToken(_ context.Context, jti uuid.UUID, _ time.Time) er
 	return nil
 }
 
-func (m *memStore) IsTokenRevoked(_ context.Context, jti uuid.UUID) (bool, error) {
+func (m *memStore) IsTokenRevoked(_ context.Context, userID, jti uuid.UUID, issuedAt time.Time) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.revoked[jti], nil
+	c := m.cutoffs[userID]
+	return m.revoked[jti] || c.at.After(issuedAt) && c.keep != jti, nil
 }
 
 func (m *memStore) Get(_ context.Context, id uuid.UUID) (users.User, bool, error) {
@@ -165,10 +173,11 @@ func (m *memStore) UpdateProfile(_ context.Context, id uuid.UUID, p users.Profil
 	return u, nil
 }
 
-func (m *memStore) SetPassword(_ context.Context, id uuid.UUID, hash []byte) error {
+func (m *memStore) SetPassword(_ context.Context, id uuid.UUID, hash []byte, keep uuid.UUID, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.passwords[id] = hash
+	m.cutoffs[id] = cutoff{keep, at}
 	return nil
 }
 
@@ -196,6 +205,9 @@ func fakeStrava(t *testing.T) *httptest.Server {
 type fakeOIDC struct {
 	srv    *httptest.Server
 	claims map[string]any
+	issuer string // announced by discovery
+	// userinfo answers the userinfo endpoint; nil: the endpoint is down.
+	userinfo map[string]any
 }
 
 func newFakeOIDC(t *testing.T) *fakeOIDC {
@@ -211,10 +223,19 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 	f := &fakeOIDC{claims: map[string]any{"sub": "ldap-ana", "email": "ana@example.test", "email_verified": true, "name": "Ana"}}
 	mux := http.NewServeMux()
 	f.srv = httptest.NewServer(mux)
+	f.issuer = f.srv.URL
 	t.Cleanup(f.srv.Close)
+	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, _ *http.Request) {
+		if f.userinfo == nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(f.userinfo)
+	})
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"issuer": f.srv.URL, "authorization_endpoint": f.srv.URL + "/authorize", "token_endpoint": f.srv.URL + "/token",
+			"issuer": f.issuer, "userinfo_endpoint": f.srv.URL + "/userinfo", "authorization_endpoint": f.srv.URL + "/authorize", "token_endpoint": f.srv.URL + "/token",
 			"jwks_uri": f.srv.URL + "/jwks", "id_token_signing_alg_values_supported": []string{"RS256"},
 		})
 	})
@@ -227,7 +248,7 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 			w.WriteHeader(http.StatusBadRequest) // PKCE is required
 			return
 		}
-		claims := map[string]any{"iss": f.srv.URL, "aud": "bicyclette", "exp": time.Now().Add(time.Hour).Unix(),
+		claims := map[string]any{"iss": f.issuer, "aud": "bicyclette", "exp": time.Now().Add(time.Hour).Unix(),
 			"iat": time.Now().Unix(), "nonce": r.Form.Get("code")}
 		for k, v := range f.claims {
 			claims[k] = v
@@ -246,6 +267,7 @@ type testEnv struct {
 	store  *memStore
 	oidc   *fakeOIDC
 	router http.Handler
+	cookie *http.Cookie // the browser: the last flow started
 }
 
 func newTestAuth(t *testing.T, override map[string]any) *testEnv {
@@ -305,8 +327,14 @@ func (e *testEnv) do(method, path, token string) *httptest.ResponseRecorder {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	if e.cookie != nil {
+		req.AddCookie(e.cookie)
+	}
 	rec := httptest.NewRecorder()
 	e.router.ServeHTTP(rec, req)
+	for _, c := range rec.Result().Cookies() {
+		e.cookie = c
+	}
 	return rec
 }
 
@@ -505,6 +533,69 @@ func TestOIDCAllowedRoles(t *testing.T) {
 	e.token(t, e.signIn(t, providerOIDC, ""))
 }
 
+// The roles are unknown, not empty: the sign-in fails and the managed roles stay.
+func TestOIDCUserInfoDownKeepsTheRoles(t *testing.T) {
+	e := newTestAuth(t, map[string]any{"auth.oidc.roles_claim": "groups", "auth.oidc.admin_roles": []string{"ops"}})
+	store := memSettings{}
+	e.a.store = store
+
+	e.oidc.userinfo = map[string]any{"sub": "ldap-ana", "groups": []any{"ops"}}
+	_, sess := e.token(t, e.signIn(t, providerOIDC, ""))
+	key := "roles:" + sess.userID.String()
+	if store[key] != "superadmin=superadmin" {
+		t.Fatalf("roles from userinfo = %q", store[key])
+	}
+
+	for name, answer := range map[string]map[string]any{"down": nil, "another user": {"sub": "ldap-bob", "groups": []any{}}} {
+		e.oidc.userinfo = answer
+		if loc := e.signIn(t, providerOIDC, ""); loc.Query().Get("error") != "failed" {
+			t.Fatalf("userinfo %s: redirected to %s", name, loc)
+		}
+		if store[key] != "superadmin=superadmin" {
+			t.Fatalf("userinfo %s: roles = %q", name, store[key])
+		}
+	}
+
+	// Roles in the ID token: userinfo is not needed.
+	e.oidc.userinfo = nil
+	e.oidc.claims["groups"] = []any{"staff"}
+	e.token(t, e.signIn(t, providerOIDC, ""))
+	if store[key] != "superadmin=" {
+		t.Fatalf("roles from the ID token = %q", store[key])
+	}
+}
+
+func TestOIDCUserInfoCannotVerifyAnotherEmail(t *testing.T) {
+	e := newTestAuth(t, nil)
+	email := "ana@example.test"
+	existing, _ := e.store.Create(context.Background(), users.User{DisplayName: "Ana", Email: &email}, users.Identity{Provider: "strava", Subject: "42"})
+
+	delete(e.oidc.claims, "email_verified")
+	e.oidc.userinfo = map[string]any{"sub": "ldap-ana", "email": "other@example.test", "email_verified": true}
+	if _, sess := e.token(t, e.signIn(t, providerOIDC, "")); sess.userID == existing.ID {
+		t.Fatal("email_verified of another address took over an account")
+	}
+}
+
+func TestOIDCKeepsTheIssuerSlash(t *testing.T) {
+	e := newTestAuth(t, nil)
+	e.oidc.issuer = e.oidc.srv.URL + "/"
+
+	viper.Set("auth.oidc.issuer_url", e.oidc.issuer)
+	e.a.settings = SettingsFromConfig()
+	e.token(t, e.signIn(t, providerOIDC, ""))
+
+	e.a.store = memSettings{}
+	rec := httptest.NewRecorder()
+	e.a.SetSSO(rec, httptest.NewRequest("PUT", "/", strings.NewReader(fmt.Sprintf(`{"enabled":true,"issuerUrl":" %s ",
+		"clientId":"bicyclette","redirectUrl":"http://app.test/api/v1/auth/oidc/callback"}`, e.oidc.issuer))))
+	var got SSOSettings
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil || got.IssuerURL != e.oidc.issuer {
+		t.Fatalf("saved issuer = %q, %v", got.IssuerURL, err)
+	}
+	e.token(t, e.signIn(t, providerOIDC, ""))
+}
+
 func TestClaimRoles(t *testing.T) {
 	claims := map[string]any{"groups": "a, b", "x.y": []any{"c"}, "realm_access": map[string]any{"roles": []any{"d", 1}}}
 	for path, want := range map[string]string{"groups": "a,b", `x\.y`: "c", "realm_access.roles": "d", "missing": "", "": ""} {
@@ -559,6 +650,33 @@ func TestLinkAndUnlinkStrava(t *testing.T) {
 	}
 	if _, ok := e.store.identities["strava/42"]; ok {
 		t.Fatal("identity still linked")
+	}
+}
+
+// A provider URL works only in the browser that asked for it: sent to someone else, it must
+// not link their account to its author, nor sign them in as its author.
+func TestFlowIsBoundToTheBrowser(t *testing.T) {
+	e := newTestAuth(t, nil)
+	token, _ := e.token(t, e.signIn(t, providerOIDC, ""))
+	var resp LinkResponse
+	_ = json.NewDecoder(e.do("POST", "/auth/strava/link", token).Body).Decode(&resp)
+	if c := e.cookie; !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/api/v1/auth" {
+		t.Fatalf("cookie = %+v", c)
+	}
+	mine := e.cookie
+
+	for name, cookie := range map[string]*http.Cookie{"no flow": nil, "own flow": {Name: stateCookie, Value: "other"}} {
+		e.cookie = cookie
+		if loc := e.finish(t, providerStrava, resp.URL, "good-code"); loc.Query().Get("error") != "expired" {
+			t.Fatalf("%s: redirected to %s", name, loc)
+		}
+		if _, ok := e.store.identities["strava/42"]; ok {
+			t.Fatalf("%s: victim's Strava linked", name)
+		}
+	}
+	e.cookie = mine
+	if loc := e.finish(t, providerStrava, resp.URL, "good-code"); loc.Query().Get("linked") != "strava" {
+		t.Fatalf("own browser: redirected to %s", loc)
 	}
 }
 
@@ -779,16 +897,25 @@ func TestPasswordSignInAndChange(t *testing.T) {
 		t.Fatalf("login = %d %v", rec.Code, err)
 	}
 
-	for _, body := range []string{
-		`{"current":"wrong","new":"a-long-enough-password"}`, // wrong current password
-		`{"current":"admin","new":"short"}`,                  // too short
+	for body, want := range map[string]int{
+		`{"current":"wrong","new":"a-long-enough-password"}`: http.StatusForbidden, // not 401: it would sign the rider out
+		`{"current":"admin","new":"short"}`:                  http.StatusBadRequest,
 	} {
-		if rec := call(h, "PUT", "/api/v1/user/password", login.Token, body); rec.Code < 400 {
-			t.Fatalf("%s accepted", body)
+		if rec := call(h, "PUT", "/api/v1/user/password", login.Token, body); rec.Code != want {
+			t.Fatalf("%s = %d, want %d", body, rec.Code, want)
 		}
 	}
+	var other ExchangeResponse
+	_ = json.NewDecoder(call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"admin"}`).Body).Decode(&other)
 	if rec := call(h, "PUT", "/api/v1/user/password", login.Token, `{"current":"admin","new":"a-long-enough-password"}`); rec.Code != http.StatusNoContent {
 		t.Fatalf("change = %d", rec.Code)
+	}
+	// The other session is signed out, the one that changed the password stays (it gets a 403, not a 401).
+	if rec := call(h, "PUT", "/api/v1/user/password", other.Token, `{"current":"wrong"}`); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("other session = %d, want 401", rec.Code)
+	}
+	if rec := call(h, "PUT", "/api/v1/user/password", login.Token, `{"current":"wrong"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("this session = %d, want 403", rec.Code)
 	}
 	if rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"admin"}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("old password = %d", rec.Code)

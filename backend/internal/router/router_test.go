@@ -1,9 +1,19 @@
 package router
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/Zapharaos/bicyclette/backend/internal/admin"
+	"github.com/Zapharaos/bicyclette/backend/internal/auth"
+	"github.com/Zapharaos/bicyclette/backend/internal/dbtest"
+	"github.com/Zapharaos/bicyclette/backend/internal/users"
+	"github.com/google/uuid"
+	"github.com/spf13/viper"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func TestHealth(t *testing.T) {
@@ -35,4 +45,69 @@ func TestAuthRateLimitPerClient(t *testing.T) {
 	if code := call("198.51.100.9:1234"); code == http.StatusTooManyRequests {
 		t.Fatal("another client was refused")
 	}
+}
+
+// An admin cannot reach the SSO settings (they decide who is superadmin), and a password
+// change signs out the rider's other sessions. Real SQL.
+func TestAdminLimitsAndPasswordChange(t *testing.T) {
+	db := dbtest.Open(t)
+	t.Cleanup(viper.Reset)
+	viper.Set("auth.jwt_signing_key", "test-signing-key-test-signing-key")
+	viper.Set("auth.token_encryption_key", "test-token-encryption-key-test-token-key")
+	viper.Set("auth.jwt_ttl", "1h")
+	store, adm := users.NewPostgres(db), admin.NewStore(db)
+	a, err := auth.New(store, adm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(a, store, adm, nil, nil, nil).Router
+
+	id, name := dbtest.User(t, db, "Ana"), "ana-"+uuid.NewString()[:8]
+	hash, _ := bcrypt.GenerateFromPassword([]byte("first-password"), bcrypt.MinCost)
+	if _, err := db.Exec(`UPDATE users SET username = $2, password_hash = $3 WHERE id = $1`, id, name, string(hash)); err != nil {
+		t.Fatal(err)
+	}
+	role := func(role string) {
+		if _, err := db.Exec(`DELETE FROM user_roles WHERE user_id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE name = $2`, id, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := func(method, path, token, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	signIn := func() string {
+		var out auth.ExchangeResponse
+		rec := call("POST", "/auth/password/login", "", `{"username":"`+name+`","password":"first-password"}`)
+		if err := json.NewDecoder(rec.Body).Decode(&out); err != nil {
+			t.Fatalf("sign-in = %d %v", rec.Code, err)
+		}
+		return out.Token
+	}
+	this, other := signIn(), signIn()
+	want := func(method, path, token, body string, code int) {
+		t.Helper()
+		if rec := call(method, path, token, body); rec.Code != code {
+			t.Fatalf("%s %s = %d, want %d", method, path, rec.Code, code)
+		}
+	}
+
+	role("admin")
+	want("GET", "/admin/settings/sign-in", this, "", http.StatusOK)
+	want("GET", "/admin/settings/sso", this, "", http.StatusForbidden)
+	want("PUT", "/admin/settings/sso", this, `{}`, http.StatusForbidden)
+	role("superadmin")
+	want("GET", "/admin/settings/sso", this, "", http.StatusOK)
+
+	want("PUT", "/user/password", this, `{"current":"wrong","new":"second-password"}`, http.StatusForbidden)
+	want("GET", "/user/me", other, "", http.StatusOK)
+	want("PUT", "/user/password", this, `{"current":"first-password","new":"second-password"}`, http.StatusNoContent)
+	want("GET", "/user/me", other, "", http.StatusUnauthorized)
+	want("GET", "/user/me", this, "", http.StatusOK)
 }

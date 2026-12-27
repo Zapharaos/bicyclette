@@ -143,6 +143,7 @@ auth:
     provider_name: ""
     # Image on the login button: an https:// URL or a data:image/… URL. Default value: ""
     icon_url: ""
+    # Exactly as the provider announces it, trailing slash included (Authentik has one).
     # Example: "https://auth.example.com"
     issuer_url: ""
     client_id: ""
