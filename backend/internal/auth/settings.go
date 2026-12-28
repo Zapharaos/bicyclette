@@ -21,6 +21,9 @@ type SettingStore interface {
 	SetSetting(ctx context.Context, key, value string) error
 	// SyncRoles gives the user exactly the granted roles among the managed ones, or answers ErrLastSuperadmin.
 	SyncRoles(ctx context.Context, userID uuid.UUID, managed, granted []string) error
+	// LosesRoles reports whether the user would lose something without the managed roles.
+	// The last superadmin would not: they keep theirs.
+	LosesRoles(ctx context.Context, userID uuid.UUID, managed []string) (bool, error)
 }
 
 const switchesKey = "auth.switches"
@@ -85,7 +88,7 @@ type AdminSwitches struct {
 //	@Summary	Sign-in switches
 //	@Description	Permission admin.settings.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{object}	AdminSwitches
 //	@Router		/api/v1/admin/settings/sign-in [get]
@@ -112,7 +115,7 @@ func (a *Auth) GetSwitches(w http.ResponseWriter, r *http.Request) {
 //	@Summary	Change the sign-in switches
 //	@Description	Permission admin.settings.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		switches	body	Switches	true	"Switches"

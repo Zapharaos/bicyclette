@@ -14,6 +14,7 @@ const ERRORS: Record<string, string> = {
   'signups-closed': 'No Bicyclette account uses this sign-in, and new accounts cannot be created with it. Sign in another way, or ask the owner of this Bicyclette.',
   'provider-disabled': 'This way of signing in is turned off. Choose another one.',
   'role-denied': 'Your account at the sign-in provider is not allowed to use this Bicyclette. Ask its owner for access.',
+  'roles-missing': 'The sign-in provider did not send your roles, so you were not signed in. Ask the owner of this Bicyclette to check the single sign-on settings.',
   'provider-unavailable': 'The sign-in provider could not be reached. Try again in a moment.',
   blocked: 'This account is blocked. Ask the owner of this Bicyclette.',
   expired: 'Your sign-in expired. Sign in again.',
@@ -52,13 +53,13 @@ export class Login {
     this.api
       .passwordLogin({ username: this.username(), password: this.password() })
       .subscribe({
-        next: ({ token }) => {
-          this.session.start(token);
+        next: () => {
+          this.session.start();
           void this.router.navigate(['/ride']);
         },
         error: (e: { status?: number }) => {
           this.signingIn.set(false);
-          this.passwordError.set(e.status === 401 ? 'Wrong username or password.' : e.status === 403 ? ERRORS['blocked'] : e.status === 429 ? 'Too many attempts. Wait a minute, then try again.' : 'Signing in failed. Try again in a moment.');
+          this.passwordError.set(e.status === 401 ? 'Wrong username or password.' : e.status === 403 ? ERRORS['blocked'] : e.status === 429 ? 'Too many attempts. Wait 15 minutes, then try again.' : 'Signing in failed. Try again in a moment.');
         },
       });
   }

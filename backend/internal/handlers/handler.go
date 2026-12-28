@@ -2,12 +2,10 @@ package handlers
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -52,7 +50,7 @@ type Me struct {
 //	@Summary	The signed-in rider
 //	@Tags		User
 //	@Produce	json
-//	@Security	Bearer
+//	@Security	Session
 //	@Success	200	{object}	Me
 //	@Failure	401	"Not signed in"
 //	@Router		/api/v1/user/me [get]
@@ -89,26 +87,10 @@ func GetMe(store users.Store, adm *admin.Store) http.HandlerFunc {
 
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,32}$`)
 
-// maxAvatarURL fits a 256 px picture as a data URL, which the app makes before sending.
-const maxAvatarURL = 200 << 10
-
-// validAvatar accepts none, a link, or an embedded picture that really is what it says.
-func validAvatar(a string) bool {
-	if a == "" || len(a) <= maxAvatarURL && strings.HasPrefix(a, "https://") {
-		return true
-	}
-	kind, data, _ := strings.Cut(a, ";base64,")
-	if len(a) > maxAvatarURL || !slices.Contains([]string{"data:image/png", "data:image/jpeg", "data:image/webp"}, kind) {
-		return false
-	}
-	raw, err := base64.StdEncoding.DecodeString(data)
-	return err == nil && "data:"+http.DetectContentType(raw) == kind
-}
-
 // validProfile trims the names and refuses what the settings screen cannot send.
 func validProfile(p *users.Profile) bool {
 	p.Username, p.FirstName, p.LastName = strings.TrimSpace(p.Username), strings.TrimSpace(p.FirstName), strings.TrimSpace(p.LastName)
-	return validAvatar(p.AvatarURL) && (p.Username == "" || usernamePattern.MatchString(p.Username)) &&
+	return users.ValidAvatar(p.AvatarURL) && (p.Username == "" || usernamePattern.MatchString(p.Username)) &&
 		utf8.RuneCountInString(p.FirstName) <= 100 && utf8.RuneCountInString(p.LastName) <= 100
 }
 
@@ -119,7 +101,7 @@ func validProfile(p *users.Profile) bool {
 //	@Tags		User
 //	@Accept		json
 //	@Produce	json
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		profile	body	users.Profile	true	"The profile"
 //	@Success	200	{object}	users.User
 //	@Failure	400	"Invalid profile"
@@ -128,7 +110,7 @@ func validProfile(p *users.Profile) bool {
 func UpdateMe(store users.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var p users.Profile
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAvatarURL+4096)).Decode(&p); err != nil || !validProfile(&p) {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, users.MaxAvatarURL+4096)).Decode(&p); err != nil || !validProfile(&p) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}

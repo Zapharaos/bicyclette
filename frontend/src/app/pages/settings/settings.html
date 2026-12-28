@@ -19,7 +19,7 @@
     @case ('account') {
       <section class="mt-6 flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 sm:mt-8 sm:gap-5 sm:p-6" aria-labelledby="account-title">
         @if (user.value(); as rider) {
-          @if (rider.avatarUrl.startsWith('https://') || rider.avatarUrl.startsWith('data:image/')) {
+          @if (rider.avatarUrl.startsWith('data:image/')) {
             <img [src]="rider.avatarUrl" alt="" class="size-14 rounded-full bg-raised object-cover sm:size-20" />
           } @else {
             <span class="grid size-14 place-items-center rounded-full bg-raised font-display text-3xl font-semibold text-go sm:size-20 sm:text-4xl" aria-hidden="true">{{ rider.displayName.charAt(0) }}</span>
@@ -39,6 +39,9 @@
         }
         <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="signingOut()" (click)="signOut()">{{ signingOut() ? 'Signing out…' : 'Sign out' }}</button>
       </section>
+      @if (signOutFailed()) {
+        <p class="mt-4 rounded-xl border border-stop/60 bg-stop/10 px-4 py-3" role="alert">The server could not be reached: you are still signed in. Try again in a moment.</p>
+      }
 
       <a routerLink="/devices" class="mt-3 flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-go md:hidden">
         <svg lucideBluetooth class="size-6 text-go" aria-hidden="true"></svg>

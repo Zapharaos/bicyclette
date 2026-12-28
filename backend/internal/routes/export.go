@@ -197,7 +197,7 @@ func (s *Store) rideSamples(r *http.Request) (name string, part int, samples Sam
 //	@Id			ExportRide
 //	@Summary	Download a ride as TCX
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	application/vnd.garmin.tcx+xml
 //	@Param		id		path	string	true	"Ride id"
 //	@Param		part	query	int		false	"Only this part (1, 2…); the whole ride when left out"
@@ -232,7 +232,7 @@ type StravaUpload struct {
 //	@Id			UploadRideToStrava
 //	@Summary	Send a ride to Strava
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id		path		string	true	"Ride id"
 //	@Param		part	query		int		false	"Only this part (1, 2…); the whole ride when left out"
@@ -304,7 +304,7 @@ func readStep(w http.ResponseWriter, r *http.Request) (StepInput, bool) {
 //	@Id			ExportStep
 //	@Summary	Download a step of a ride in progress as TCX
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	application/vnd.garmin.tcx+xml
 //	@Param		step	body	StepInput	true	"The step"
@@ -327,7 +327,7 @@ func ExportStep(w http.ResponseWriter, r *http.Request) {
 //	@Id			UploadStepToStrava
 //	@Summary	Send a step of a ride in progress to Strava
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		step	body		StepInput	true	"The step"

@@ -86,10 +86,10 @@ func (p *Postgres) RecordLogin(ctx context.Context, u User, id Identity) error {
 		WHERE id = $1`, u.ID, u.AvatarURL); err != nil {
 		return err
 	}
-	if id.AccessToken != nil {
+	if id.RefreshToken != nil {
 		if _, err := tx.NamedExecContext(ctx, `UPDATE auth_identities SET
 			access_token = :access_token, refresh_token = :refresh_token,
-			token_expires_at = :token_expires_at, scope = :scope
+			token_expires_at = :token_expires_at, scope = :scope, checked_at = NOW()
 			WHERE provider = :provider AND subject = :subject`, id); err != nil {
 			return err
 		}
@@ -174,12 +174,36 @@ func (p *Postgres) RevokeToken(ctx context.Context, jti uuid.UUID, expiresAt tim
 	return err
 }
 
-func (p *Postgres) IsTokenRevoked(ctx context.Context, userID, jti uuid.UUID, issuedAt time.Time) (bool, error) {
+func (p *Postgres) IsTokenRevoked(ctx context.Context, userID, jti uuid.UUID, issuedAt time.Time, sso bool) (bool, error) {
 	var revoked bool
 	// shortcut: JWT times are whole seconds, so a sign-in within the second of a password change is refused too; signing in again works.
 	err := p.db.GetContext(ctx, &revoked, `SELECT EXISTS (SELECT 1 FROM revoked_tokens WHERE jti = $1)
-		OR EXISTS (SELECT 1 FROM users WHERE id = $2 AND (blocked OR sessions_revoked_at > $3 AND kept_session IS DISTINCT FROM $1))`, jti, userID, issuedAt)
+		OR EXISTS (SELECT 1 FROM users WHERE id = $2 AND (blocked OR sessions_revoked_at > $3 AND kept_session IS DISTINCT FROM $1))
+		OR ($4 AND EXISTS (SELECT 1 FROM auth_identities WHERE user_id = $2 AND provider = 'oidc' AND sessions_revoked_at > $3))`, jti, userID, issuedAt, sso)
 	return revoked, err
+}
+
+func (p *Postgres) DueForRecheck(ctx context.Context, userID uuid.UUID, every time.Duration) (Identity, bool, error) {
+	var id Identity
+	err := p.db.GetContext(ctx, &id, `UPDATE auth_identities SET checked_at = NOW()
+		WHERE user_id = $1 AND provider = 'oidc' AND refresh_token IS NOT NULL AND checked_at < NOW() - $2 * INTERVAL '1 second'
+		RETURNING user_id, provider, subject, refresh_token`, userID, every.Seconds())
+	if errors.Is(err, sql.ErrNoRows) {
+		return Identity{}, false, nil
+	}
+	return id, err == nil, err
+}
+
+func (p *Postgres) ReplaceRefreshToken(ctx context.Context, id Identity, refreshToken []byte) error {
+	_, err := p.db.ExecContext(ctx, `UPDATE auth_identities SET refresh_token = $4
+		WHERE provider = $1 AND subject = $2 AND refresh_token = $3`, id.Provider, id.Subject, id.RefreshToken, refreshToken)
+	return err
+}
+
+func (p *Postgres) EndSSOSessions(ctx context.Context, id Identity, at time.Time) error {
+	_, err := p.db.ExecContext(ctx, `UPDATE auth_identities SET sessions_revoked_at = $4, refresh_token = NULL
+		WHERE provider = $1 AND subject = $2 AND refresh_token = $3`, id.Provider, id.Subject, id.RefreshToken, at)
+	return err
 }
 
 func (p *Postgres) one(ctx context.Context, query string, args ...any) (User, bool, error) {

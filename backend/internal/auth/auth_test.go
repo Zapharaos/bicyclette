@@ -34,6 +34,26 @@ type memStore struct {
 	revoked    map[uuid.UUID]bool
 	passwords  map[uuid.UUID][]byte
 	cutoffs    map[uuid.UUID]cutoff
+	ssoEnded   map[uuid.UUID]time.Time
+}
+
+func (m *memStore) DueForRecheck(context.Context, uuid.UUID, time.Duration) (users.Identity, bool, error) {
+	return users.Identity{}, false, nil // the tests call recheckNow themselves
+}
+
+func (m *memStore) ReplaceRefreshToken(_ context.Context, id users.Identity, refreshToken []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id.RefreshToken = refreshToken
+	m.identities[id.Provider+"/"+id.Subject] = id
+	return nil
+}
+
+func (m *memStore) EndSSOSessions(_ context.Context, id users.Identity, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ssoEnded[id.UserID] = at
+	return nil
 }
 
 // cutoff refuses the JWTs issued before at, except keep.
@@ -43,7 +63,7 @@ type cutoff struct {
 }
 
 func newMemStore() *memStore {
-	return &memStore{users: map[uuid.UUID]users.User{}, identities: map[string]users.Identity{}, revoked: map[uuid.UUID]bool{}, passwords: map[uuid.UUID][]byte{}, cutoffs: map[uuid.UUID]cutoff{}}
+	return &memStore{users: map[uuid.UUID]users.User{}, identities: map[string]users.Identity{}, revoked: map[uuid.UUID]bool{}, passwords: map[uuid.UUID][]byte{}, cutoffs: map[uuid.UUID]cutoff{}, ssoEnded: map[uuid.UUID]time.Time{}}
 }
 
 func (m *memStore) RevokeToken(_ context.Context, jti uuid.UUID, _ time.Time) error {
@@ -53,11 +73,11 @@ func (m *memStore) RevokeToken(_ context.Context, jti uuid.UUID, _ time.Time) er
 	return nil
 }
 
-func (m *memStore) IsTokenRevoked(_ context.Context, userID, jti uuid.UUID, issuedAt time.Time) (bool, error) {
+func (m *memStore) IsTokenRevoked(_ context.Context, userID, jti uuid.UUID, issuedAt time.Time, sso bool) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c := m.cutoffs[userID]
-	return m.revoked[jti] || c.at.After(issuedAt) && c.keep != jti, nil
+	return m.revoked[jti] || sso && m.ssoEnded[userID].After(issuedAt) || c.at.After(issuedAt) && c.keep != jti, nil
 }
 
 func (m *memStore) Get(_ context.Context, id uuid.UUID) (users.User, bool, error) {
@@ -142,7 +162,7 @@ func (m *memStore) Identities(_ context.Context, userID uuid.UUID) ([]users.Iden
 func (m *memStore) RecordLogin(_ context.Context, u users.User, id users.Identity) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if id.AccessToken != nil {
+	if id.RefreshToken != nil {
 		m.identities[id.Provider+"/"+id.Subject] = id
 	}
 	return nil
@@ -204,9 +224,11 @@ func fakeStrava(t *testing.T) *httptest.Server {
 // fakeOIDC is an OpenID Connect provider. The authorization code is the nonce, so the
 // test drives both; the ID token carries the claims of the person signing in.
 type fakeOIDC struct {
-	srv    *httptest.Server
-	claims map[string]any
-	issuer string // announced by discovery
+	refreshes int  // the only refresh token that works is "refresh-<refreshes>"
+	withdrawn bool // the provider refuses to refresh
+	srv       *httptest.Server
+	claims    map[string]any
+	issuer    string // announced by discovery
 	// userinfo answers the userinfo endpoint; nil: the endpoint is down.
 	userinfo map[string]any
 }
@@ -245,7 +267,15 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		if r.Form.Get("code_verifier") == "" {
+		if r.Form.Get("grant_type") == "refresh_token" {
+			if r.Form.Get("refresh_token") != fmt.Sprint("refresh-", f.refreshes) || f.withdrawn {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+				return
+			}
+			f.refreshes++ // each refresh token works once
+		} else if r.Form.Get("code_verifier") == "" {
 			w.WriteHeader(http.StatusBadRequest) // PKCE is required
 			return
 		}
@@ -258,7 +288,7 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 		jws, _ := signer.Sign(payload)
 		idToken, _ := jws.CompactSerialize()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"token_type": "Bearer", "access_token": "oidc-access", "id_token": idToken, "expires_in": 3600})
+		_ = json.NewEncoder(w).Encode(map[string]any{"token_type": "Bearer", "access_token": "oidc-access", "id_token": idToken, "expires_in": 3600, "refresh_token": fmt.Sprint("refresh-", f.refreshes)})
 	})
 	return f
 }
@@ -326,7 +356,7 @@ func newTestAuth(t *testing.T, override map[string]any) *testEnv {
 func (e *testEnv) do(method, path, token string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, nil)
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 	}
 	if e.cookie != nil {
 		req.AddCookie(e.cookie)
@@ -383,15 +413,25 @@ func (e *testEnv) token(t *testing.T, loc *url.URL) (string, session) {
 		t.Fatalf("redirected to %s", loc)
 	}
 	rec := e.exchange(loc, e.cookie)
-	var resp ExchangeResponse
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil || resp.Token == "" {
-		t.Fatalf("exchange: %d %v", rec.Code, err)
+	token := sessionOf(rec)
+	if rec.Code != http.StatusNoContent || token == "" {
+		t.Fatalf("exchange: %d", rec.Code)
 	}
-	sess, err := e.a.parseToken(resp.Token)
+	sess, err := e.a.parseToken(token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return resp.Token, sess
+	return token, sess
+}
+
+// sessionOf reads the JWT of the session cookie, "" without one the page's scripts cannot read.
+func sessionOf(rec *httptest.ResponseRecorder) string {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == sessionCookie && c.HttpOnly && c.SameSite == http.SameSiteStrictMode && c.Path == "/api" {
+			return c.Value
+		}
+	}
+	return ""
 }
 
 func TestStravaSignInCreatesUserAndHandsOffToken(t *testing.T) {
@@ -619,11 +659,22 @@ func TestOIDCKeepsTheIssuerSlash(t *testing.T) {
 	e.token(t, e.signIn(t, providerOIDC, ""))
 }
 
+func first(roles []string, _ bool) []string { return roles }
+
 func TestClaimRoles(t *testing.T) {
 	claims := map[string]any{"groups": "a, b", "x.y": []any{"c"}, "realm_access": map[string]any{"roles": []any{"d", 1}}}
 	for path, want := range map[string]string{"groups": "a,b", `x\.y`: "c", "realm_access.roles": "d", "missing": "", "": ""} {
-		if got := strings.Join(claimRoles(claims, path), ","); got != want {
+		if got := strings.Join(first(claimRoles(claims, path)), ","); got != want {
 			t.Errorf("claimRoles(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestClaimRolesTellsNoneFromNotSent(t *testing.T) {
+	claims := map[string]any{"empty": []any{}, "null": nil, "text": "", "number": 3}
+	for path, want := range map[string]bool{"empty": true, "null": true, "text": true, "number": false, "missing": false, "empty.deeper": false} {
+		if _, sent := claimRoles(claims, path); sent != want {
+			t.Errorf("claimRoles(%q): sent = %v, want %v", path, sent, want)
 		}
 	}
 }
@@ -804,7 +855,7 @@ func TestMiddleware(t *testing.T) {
 	e := newTestAuth(t, nil)
 	a := e.a
 	userID := uuid.New()
-	valid, _ := a.issueToken(userID)
+	valid, _ := a.issueToken(userID, time.Hour, false)
 	none, _ := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.RegisteredClaims{
 		ID: uuid.NewString(), Subject: userID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 	}).SignedString(jwt.UnsafeAllowNoneSignatureType)
@@ -818,19 +869,18 @@ func TestMiddleware(t *testing.T) {
 		}
 	}))
 	for name, tc := range map[string]struct {
-		header string
+		cookie string
 		want   int
 	}{
-		"valid":      {"Bearer " + valid, http.StatusOK},
-		"missing":    {"", http.StatusUnauthorized},
-		"alg none":   {"Bearer " + none, http.StatusUnauthorized},
-		"expired":    {"Bearer " + expired, http.StatusUnauthorized},
-		"not bearer": {valid, http.StatusUnauthorized},
+		"valid":    {valid, http.StatusOK},
+		"missing":  {"", http.StatusUnauthorized},
+		"alg none": {none, http.StatusUnauthorized},
+		"expired":  {expired, http.StatusUnauthorized},
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/api/v1/user/me", nil)
-			if tc.header != "" {
-				req.Header.Set("Authorization", tc.header)
+			if tc.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: sessionCookie, Value: tc.cookie})
 			}
 			rec := httptest.NewRecorder()
 			protected.ServeHTTP(rec, req)
@@ -844,12 +894,12 @@ func TestMiddleware(t *testing.T) {
 func TestSignOutRevokesTheToken(t *testing.T) {
 	e := newTestAuth(t, nil)
 	a := e.a
-	token, _ := a.issueToken(uuid.New())
-	other, _ := a.issueToken(uuid.New())
+	token, _ := a.issueToken(uuid.New(), time.Hour, false)
+	other, _ := a.issueToken(uuid.New(), time.Hour, false)
 
 	call := func(h http.Handler, method, path, tok string) int {
 		req := httptest.NewRequest(method, path, nil)
-		req.Header.Set("Authorization", "Bearer "+tok)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		return rec.Code
@@ -888,8 +938,15 @@ func (m memSettings) SyncRoles(_ context.Context, userID uuid.UUID, managed, gra
 	case "last":
 		return ErrLastSuperadmin
 	}
+	if granted != nil {
+		m["held"] = "yes"
+	}
 	m["roles:"+userID.String()] = strings.Join(managed, ",") + "=" + strings.Join(granted, ",")
 	return nil
+}
+
+func (m memSettings) LosesRoles(context.Context, uuid.UUID, []string) (bool, error) {
+	return m["held"] != "", nil
 }
 
 func TestAdminSwitches(t *testing.T) {
@@ -964,7 +1021,7 @@ func passwordEnv(t *testing.T) (*Auth, http.Handler) {
 func call(h http.Handler, method, path, token, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -982,35 +1039,34 @@ func TestPasswordSignInAndChange(t *testing.T) {
 	}
 
 	rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"ADMIN","password":"admin"}`)
-	var login ExchangeResponse
-	if err := json.NewDecoder(rec.Body).Decode(&login); err != nil || login.Token == "" {
-		t.Fatalf("login = %d %v", rec.Code, err)
+	login := sessionOf(rec)
+	if login == "" || rec.Body.Len() != 0 {
+		t.Fatalf("login = %d %q", rec.Code, rec.Body)
 	}
 
 	for body, want := range map[string]int{
 		`{"current":"wrong","new":"a-long-enough-password"}`: http.StatusForbidden, // not 401: it would sign the rider out
 		`{"current":"admin","new":"short"}`:                  http.StatusBadRequest,
 	} {
-		if rec := call(h, "PUT", "/api/v1/user/password", login.Token, body); rec.Code != want {
+		if rec := call(h, "PUT", "/api/v1/user/password", login, body); rec.Code != want {
 			t.Fatalf("%s = %d, want %d", body, rec.Code, want)
 		}
 	}
-	var other ExchangeResponse
-	_ = json.NewDecoder(call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"admin"}`).Body).Decode(&other)
-	if rec := call(h, "PUT", "/api/v1/user/password", login.Token, `{"current":"admin","new":"a-long-enough-password"}`); rec.Code != http.StatusNoContent {
+	other := sessionOf(call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"admin"}`))
+	if rec := call(h, "PUT", "/api/v1/user/password", login, `{"current":"admin","new":"a-long-enough-password"}`); rec.Code != http.StatusNoContent {
 		t.Fatalf("change = %d", rec.Code)
 	}
 	// The other session is signed out, the one that changed the password stays (it gets a 403, not a 401).
-	if rec := call(h, "PUT", "/api/v1/user/password", other.Token, `{"current":"wrong"}`); rec.Code != http.StatusUnauthorized {
+	if rec := call(h, "PUT", "/api/v1/user/password", other, `{"current":"wrong"}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("other session = %d, want 401", rec.Code)
 	}
-	if rec := call(h, "PUT", "/api/v1/user/password", login.Token, `{"current":"wrong"}`); rec.Code != http.StatusForbidden {
+	if rec := call(h, "PUT", "/api/v1/user/password", login, `{"current":"wrong"}`); rec.Code != http.StatusForbidden {
 		t.Fatalf("this session = %d, want 403", rec.Code)
 	}
 	if rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"admin"}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("old password = %d", rec.Code)
 	}
-	if rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"a-long-enough-password"}`); rec.Code != http.StatusOK {
+	if rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"a-long-enough-password"}`); rec.Code != http.StatusNoContent {
 		t.Fatalf("new password = %d", rec.Code)
 	}
 }

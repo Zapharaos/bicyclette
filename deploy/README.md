@@ -66,6 +66,10 @@ Migrations are not reverted automatically: restore the dump taken right before t
 - Strava: create an API application at https://www.strava.com/settings/api, set its Authorization Callback Domain to the host
   of `BICYCLETTE_PUBLIC_URL`, and put its client ID and secret in `.env`. The callback is `<BICYCLETTE_PUBLIC_URL>/api/v1/auth/strava/callback`.
 - Single sign-on (OIDC) and sign-up rules are set from the admin panel, or with the `BICYCLETTE_AUTH_*` keys.
+  With the `offline_access` scope, someone removed at the provider loses their session within 15 minutes; the provider must
+  allow it for this client, with refresh tokens that last as long as a session should (30 days here). Without it, an SSO session
+  lasts 7 days (`BICYCLETTE_AUTH_OIDC_SESSION_TTL`). Someone who also set a password or linked Strava still gets in that way:
+  block them in the admin panel.
 - `postgres` is pinned to a major version. Upgrading Postgres to a new major needs a dump and a restore.
   If you run an image auto-updater, exclude this stack: the tag in `.env` is the source of truth.
 

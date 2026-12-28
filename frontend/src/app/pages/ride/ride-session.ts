@@ -428,7 +428,6 @@ export class RideSession {
     this.placeAt = d;
     const p = positionAt(points, d);
     try {
-      // fetch, not HttpClient: the auth interceptor must not hand our token to a third party.
       const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&lat=${p.lat.toFixed(5)}&lon=${p.lon.toFixed(5)}`);
       const a: Record<string, string> = (await res.json()).address ?? {};
       const area = [a['neighbourhood'] ?? a['suburb'] ?? a['quarter'] ?? a['hamlet'], a['village'] ?? a['town'] ?? a['city'] ?? a['municipality']];

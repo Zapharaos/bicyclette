@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/admin"
@@ -59,7 +60,17 @@ func New(ping func(context.Context) error, a *auth.Auth, store users.Store, adm 
 		zap.L().Info("CORS disabled")
 	}
 
+	// The session is in a cookie, which the browser adds by itself: only our own pages may change anything.
+	// SameSite=Strict lets the other apps of the same domain through; this does not.
+	origins := http.NewCrossOriginProtection()
+	if u, err := url.Parse(viper.GetString("app.base_url")); err == nil && u.Host != "" {
+		if err := origins.AddTrustedOrigin(u.Scheme + "://" + u.Host); err != nil {
+			zap.L().Warn("app.base_url is not a usable origin", zap.Error(err))
+		}
+	}
+
 	r.Route("/api/v1", func(r chi.Router) {
+		r.Use(origins.Handler)
 		r.Use(middleware.Compress(5)) // tracks are long JSON, about ten times smaller compressed
 		r.Get("/health", handlers.GetHealth(ping))
 

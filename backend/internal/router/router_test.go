@@ -2,7 +2,6 @@ package router
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -81,18 +80,17 @@ func TestAdminLimitsAndPasswordChange(t *testing.T) {
 	}
 	call := func(method, path, token, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.AddCookie(&http.Cookie{Name: "bicyclette_session", Value: token})
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		return rec
 	}
 	signIn := func() string {
-		var out auth.ExchangeResponse
 		rec := call("POST", "/auth/password/login", "", `{"username":"`+name+`","password":"first-password"}`)
-		if err := json.NewDecoder(rec.Body).Decode(&out); err != nil {
-			t.Fatalf("sign-in = %d %v", rec.Code, err)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("sign-in = %d", rec.Code)
 		}
-		return out.Token
+		return rec.Result().Cookies()[0].Value
 	}
 	this, other := signIn(), signIn()
 	want := func(method, path, token, body string, code int) {
@@ -143,11 +141,12 @@ func TestPartialAdminAndBlock(t *testing.T) {
 	}
 	hash, _ := bcrypt.GenerateFromPassword([]byte("a-password"), bcrypt.MinCost)
 	signIn := func(username string) (string, int) {
-		var out auth.ExchangeResponse
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/auth/password/login", strings.NewReader(`{"username":"`+username+`","password":"a-password"}`)))
-		_ = json.NewDecoder(rec.Body).Decode(&out)
-		return out.Token, rec.Code
+		for _, c := range rec.Result().Cookies() {
+			return c.Value, rec.Code
+		}
+		return "", rec.Code
 	}
 	rider := func(name string, roles ...string) (id uuid.UUID, username, token string) {
 		id, username = dbtest.User(t, db, name), name+suffix
@@ -161,7 +160,7 @@ func TestPartialAdminAndBlock(t *testing.T) {
 	want := func(method, path, token, body string, code int) {
 		t.Helper()
 		req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.AddCookie(&http.Cookie{Name: "bicyclette_session", Value: token})
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != code {
@@ -208,7 +207,40 @@ func TestPartialAdminAndBlock(t *testing.T) {
 	}
 	want("PUT", blocked(ana), bobToken, `{"blocked":false}`, http.StatusNoContent)
 	want("GET", "/user/me", anaToken, "", http.StatusUnauthorized) // the old session stays closed
-	if _, code := signIn(anaName); code != http.StatusOK {
+	if _, code := signIn(anaName); code != http.StatusNoContent {
 		t.Fatalf("unblocked sign-in = %d, want 200", code)
+	}
+}
+
+// The browser adds the session cookie by itself, so another site, or another app of the same domain, must not change anything.
+func TestChangesOnlyFromOurPages(t *testing.T) {
+	t.Cleanup(viper.Reset)
+	viper.Set("app.base_url", "https://ride.example.test")
+	viper.Set("auth.jwt_signing_key", "test-signing-key-test-signing-key")
+	viper.Set("auth.token_encryption_key", "test-token-encryption-key-test-token-key")
+	a, err := auth.New(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := New(nil, a, nil, nil, nil, nil, nil).Router
+	for _, c := range []struct {
+		method, site, origin string
+		want                 int
+	}{
+		{"POST", "same-origin", "https://ride.example.test", http.StatusUnauthorized}, // let through, then no session
+		{"POST", "", "https://ride.example.test", http.StatusUnauthorized},
+		{"POST", "same-site", "https://other.example.test", http.StatusForbidden},
+		{"POST", "cross-site", "https://evil.test", http.StatusForbidden},
+		{"POST", "", "https://evil.test", http.StatusForbidden},
+		{"GET", "cross-site", "", http.StatusUnauthorized},
+	} {
+		req := httptest.NewRequest(c.method, "/api/v1/friends", nil)
+		req.Header.Set("Sec-Fetch-Site", c.site)
+		req.Header.Set("Origin", c.origin)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("%+v = %d", c, rec.Code)
+		}
 	}
 }

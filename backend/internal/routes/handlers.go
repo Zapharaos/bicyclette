@@ -26,7 +26,7 @@ var importSlots = make(chan struct{}, 2)
 //	@Id			ListRoutes
 //	@Summary	List my routes
 //	@Tags		Routes
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	Summary
 //	@Router		/api/v1/routes [get]
@@ -46,7 +46,7 @@ func (s *Store) ListRoutes(w http.ResponseWriter, r *http.Request) {
 //	@Id			ImportRoute
 //	@Summary	Import a GPX file
 //	@Tags		Routes
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		multipart/form-data
 //	@Produce	json
 //	@Param		file	formData	file	true	"GPX file, up to 20 MB"
@@ -103,7 +103,7 @@ func (s *Store) ImportRoute(w http.ResponseWriter, r *http.Request) {
 //	@Id			GetRoute
 //	@Summary	Get a route with its track
 //	@Tags		Routes
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id	path	string	true	"Route id"
 //	@Success	200	{object}	Route
@@ -133,7 +133,7 @@ func (s *Store) GetRoute(w http.ResponseWriter, r *http.Request) {
 //	@Id			CopyRoute
 //	@Summary	Copy a friend's route to my routes
 //	@Tags		Routes
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id	path	string	true	"Route id"
 //	@Success	200	{object}	Summary
@@ -163,7 +163,7 @@ func (s *Store) CopyRoute(w http.ResponseWriter, r *http.Request) {
 //	@Id			DeleteRoute
 //	@Summary	Delete a route
 //	@Tags		Routes
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		id	path	string	true	"Route id"
 //	@Success	204
 //	@Failure	404	"No such route"

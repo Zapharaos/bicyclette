@@ -96,7 +96,7 @@ function toForm(s: AuthSSOSettings): Form {
             <label class="flex flex-col gap-1 sm:col-span-2">
               <span class="text-sm">Extra scopes</span>
               <input name="scopes" class="min-h-11 rounded-xl border border-line bg-raised px-4" placeholder="groups" [(ngModel)]="f.scopes" />
-              <span class="text-sm text-ink-muted">Asked on top of openid, email and profile. Comma-separated.</span>
+              <span class="text-sm text-ink-muted">Asked on top of openid, email and profile. Comma-separated. Add offline_access, if your provider allows it, to end the session of someone removed there within 15 minutes. Otherwise it ends after 7 days at most, unless the server sets another limit.</span>
             </label>
           </div>
           <label class="flex items-center gap-3">

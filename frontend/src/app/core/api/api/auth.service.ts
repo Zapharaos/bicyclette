@@ -19,8 +19,6 @@ import { OpenApiHttpParams, QueryParamStyle } from '../query.params';
 // @ts-ignore
 import { AuthExchangeRequest } from '../model/auth-exchange-request';
 // @ts-ignore
-import { AuthExchangeResponse } from '../model/auth-exchange-response';
-// @ts-ignore
 import { AuthPasswordLoginRequest } from '../model/auth-password-login-request';
 // @ts-ignore
 import { AuthPublicConfig } from '../model/auth-public-config';
@@ -193,10 +191,10 @@ export class AuthService extends BaseService {
      * @param reportProgress flag to report request and response progress.
      * @param options additional options
      */
-    public exchange(authExchangeRequest: AuthExchangeRequest, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<AuthExchangeResponse>;
-    public exchange(authExchangeRequest: AuthExchangeRequest, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<AuthExchangeResponse>>;
-    public exchange(authExchangeRequest: AuthExchangeRequest, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<AuthExchangeResponse>>;
-    public exchange(authExchangeRequest: AuthExchangeRequest, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<any> {
+    public exchange(authExchangeRequest: AuthExchangeRequest, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: undefined, context?: HttpContext, transferCache?: boolean}): Observable<any>;
+    public exchange(authExchangeRequest: AuthExchangeRequest, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: undefined, context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<any>>;
+    public exchange(authExchangeRequest: AuthExchangeRequest, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: undefined, context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<any>>;
+    public exchange(authExchangeRequest: AuthExchangeRequest, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: undefined, context?: HttpContext, transferCache?: boolean}): Observable<any> {
         if (authExchangeRequest === null || authExchangeRequest === undefined) {
             throw new Error('Required parameter authExchangeRequest was null or undefined when calling exchange.');
         }
@@ -204,7 +202,6 @@ export class AuthService extends BaseService {
         let localVarHeaders = this.defaultHeaders;
 
         const localVarHttpHeaderAcceptSelected: string | undefined = options?.httpHeaderAccept ?? this.configuration.selectHeaderAccept([
-            'application/json'
         ]);
         if (localVarHttpHeaderAcceptSelected !== undefined) {
             localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
@@ -237,7 +234,7 @@ export class AuthService extends BaseService {
 
         let localVarPath = `/api/v1/auth/exchange`;
         const { basePath, withCredentials } = this.configuration;
-        return this.httpClient.request<AuthExchangeResponse>('post', `${basePath}${localVarPath}`,
+        return this.httpClient.request<any>('post', `${basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
                 body: authExchangeRequest,
@@ -315,9 +312,9 @@ export class AuthService extends BaseService {
      * @param reportProgress flag to report request and response progress.
      * @param options additional options
      */
-    public passwordLogin(authPasswordLoginRequest: AuthPasswordLoginRequest, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<AuthExchangeResponse>;
-    public passwordLogin(authPasswordLoginRequest: AuthPasswordLoginRequest, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<AuthExchangeResponse>>;
-    public passwordLogin(authPasswordLoginRequest: AuthPasswordLoginRequest, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<AuthExchangeResponse>>;
+    public passwordLogin(authPasswordLoginRequest: AuthPasswordLoginRequest, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<any>;
+    public passwordLogin(authPasswordLoginRequest: AuthPasswordLoginRequest, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<any>>;
+    public passwordLogin(authPasswordLoginRequest: AuthPasswordLoginRequest, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<any>>;
     public passwordLogin(authPasswordLoginRequest: AuthPasswordLoginRequest, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<any> {
         if (authPasswordLoginRequest === null || authPasswordLoginRequest === undefined) {
             throw new Error('Required parameter authPasswordLoginRequest was null or undefined when calling passwordLogin.');
@@ -359,7 +356,7 @@ export class AuthService extends BaseService {
 
         let localVarPath = `/api/v1/auth/password/login`;
         const { basePath, withCredentials } = this.configuration;
-        return this.httpClient.request<AuthExchangeResponse>('post', `${basePath}${localVarPath}`,
+        return this.httpClient.request<any>('post', `${basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
                 body: authPasswordLoginRequest,
@@ -387,8 +384,7 @@ export class AuthService extends BaseService {
 
         let localVarHeaders = this.defaultHeaders;
 
-        // authentication (Bearer) required
-        localVarHeaders = this.configuration.addCredentialToHeaders('Bearer', 'Authorization', localVarHeaders);
+        // authentication (Session) required
 
         const localVarHttpHeaderAcceptSelected: string | undefined = options?.httpHeaderAccept ?? this.configuration.selectHeaderAccept([
         ]);

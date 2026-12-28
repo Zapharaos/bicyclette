@@ -62,7 +62,7 @@ func (a *Auth) stravaFromStore(ctx context.Context) (stravaApp, bool, error) {
 //	@Summary		Strava application
 //	@Description	Superadmin only. The configuration's auth.strava until saved here.
 //	@Tags			Admin
-//	@Security		Bearer
+//	@Security		Session
 //	@Produce		json
 //	@Success		200	{object}	StravaApp
 //	@Failure		403	"Permission denied"
@@ -83,7 +83,7 @@ func (a *Auth) GetStravaApp(w http.ResponseWriter, r *http.Request) {
 //	@Summary		Change the Strava application
 //	@Description	Superadmin only. An empty clientSecret keeps the current one; an empty clientId turns Strava off.
 //	@Tags			Admin
-//	@Security		Bearer
+//	@Security		Session
 //	@Accept			json
 //	@Produce		json
 //	@Param			app	body		StravaAppInput	true	"Strava application"

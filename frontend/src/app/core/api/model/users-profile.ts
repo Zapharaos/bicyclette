@@ -11,7 +11,7 @@
 
 export interface UsersProfile { 
     /**
-     * AvatarURL is an https:// link or a data:image/ URL, \"\" for none.
+     * AvatarURL is a data:image/ URL, \"\" for none.
      */
     avatarUrl: string;
     firstName: string;

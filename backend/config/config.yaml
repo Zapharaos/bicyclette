@@ -114,7 +114,7 @@ auth:
   # Expressed as a Golang duration. Default value: "720h" (30 days)
   jwt_ttl: "720h"
 
-  # Secret encrypting the Strava tokens stored in the database (at least 32 characters).
+  # Secret encrypting the Strava and SSO tokens stored in the database (at least 32 characters).
   # IMPORTANT: In production, override via BICYCLETTE_AUTH_TOKEN_ENCRYPTION_KEY.
   # Generate one with: openssl rand -base64 48
   # Changing it makes stored Strava tokens unreadable: riders must sign in again.
@@ -153,7 +153,12 @@ auth:
     # Default value: "http://localhost:4200/api/v1/auth/oidc/callback"
     redirect_url: "http://localhost:4200/api/v1/auth/oidc/callback"
     # Scopes asked on top of "openid email profile". Default value: []
+    # Add offline_access, once the provider allows it for this client, to end the session of someone removed
+    # there within 15 minutes. The provider's refresh token must last as long as you want people to stay signed in.
     scopes: []
+    # How long an SSO session lasts without offline_access: nothing else tells us someone was removed.
+    # Default value: "168h" (7 days)
+    session_ttl: "168h"
     # Only trust addresses the provider marks email_verified. Turn off for a provider
     # backed by your own directory (LDAP) that does not send the claim.
     # Default value: true

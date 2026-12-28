@@ -56,7 +56,7 @@ type SSOSettingsInput struct {
 //	@Summary		Single sign-on settings
 //	@Description	Superadmin only. The configuration's auth.oidc until saved here.
 //	@Tags			Admin
-//	@Security		Bearer
+//	@Security		Session
 //	@Produce		json
 //	@Success		200	{object}	SSOSettings
 //	@Failure		403	"Permission denied"
@@ -78,7 +78,7 @@ func (a *Auth) GetSSO(w http.ResponseWriter, r *http.Request) {
 //	@Summary		Change the single sign-on settings
 //	@Description	Superadmin only. An empty clientSecret keeps the current one.
 //	@Tags			Admin
-//	@Security		Bearer
+//	@Security		Session
 //	@Accept			json
 //	@Produce		json
 //	@Param			settings	body		SSOSettingsInput	true	"Settings"

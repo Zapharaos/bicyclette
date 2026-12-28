@@ -92,13 +92,13 @@ constructor({ accessToken, apiKeys, basePath, credentials, encodeParam, encoder,
         this.encodeParam = encodeParam ?? (param => this.defaultEncodeParam(param));
         this.credentials = credentials ?? {};
 
-        // init default Bearer credential
-        if (!this.credentials['Bearer']) {
-            this.credentials['Bearer'] = () => {
+        // init default Session credential
+        if (!this.credentials['Session']) {
+            this.credentials['Session'] = () => {
                 if (this.apiKeys === null || this.apiKeys === undefined) {
                     return undefined;
                 } else {
-                    return this.apiKeys['Bearer'] || this.apiKeys['Authorization'];
+                    return this.apiKeys['Session'] || this.apiKeys['bicyclette_session'];
                 }
             };
         }

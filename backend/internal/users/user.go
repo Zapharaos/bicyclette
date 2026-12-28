@@ -43,7 +43,7 @@ type Profile struct {
 	Username  string `json:"username" validate:"required"`
 	FirstName string `json:"firstName" validate:"required"`
 	LastName  string `json:"lastName" validate:"required"`
-	// AvatarURL is an https:// link or a data:image/ URL, "" for none.
+	// AvatarURL is a data:image/ URL, "" for none.
 	AvatarURL string `json:"avatarUrl" validate:"required"`
 }
 
@@ -81,6 +81,13 @@ type Store interface {
 	SetPassword(ctx context.Context, id uuid.UUID, hash []byte, keep uuid.UUID, at time.Time) error
 	// RevokeToken refuses the JWT with this id from now until it expires.
 	RevokeToken(ctx context.Context, jti uuid.UUID, expiresAt time.Time) error
-	// IsTokenRevoked reports whether the user's JWT was signed out, by itself or by a password change, or the user blocked.
-	IsTokenRevoked(ctx context.Context, userID, jti uuid.UUID, issuedAt time.Time) (bool, error)
+	// IsTokenRevoked reports whether the user's JWT was signed out, by itself or by a password change, or the user
+	// blocked, or for an SSO session, withdrawn by the provider.
+	IsTokenRevoked(ctx context.Context, userID, jti uuid.UUID, issuedAt time.Time, sso bool) (bool, error)
+	// DueForRecheck claims the user's SSO identity when its last check is older than every: one caller gets it.
+	DueForRecheck(ctx context.Context, userID uuid.UUID, every time.Duration) (Identity, bool, error)
+	// ReplaceRefreshToken stores the identity's new refresh token, unless a sign-in replaced it meanwhile.
+	ReplaceRefreshToken(ctx context.Context, id Identity, refreshToken []byte) error
+	// EndSSOSessions refuses the user's SSO sessions opened before at, unless they signed in again meanwhile.
+	EndSSOSessions(ctx context.Context, id Identity, at time.Time) error
 }

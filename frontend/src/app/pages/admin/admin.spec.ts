@@ -30,7 +30,7 @@ describe('Admin', () => {
       imports: [Admin],
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }],
     });
-    TestBed.inject(Session).start('jwt-1');
+    TestBed.inject(Session).start();
     const fixture = TestBed.createComponent(Admin);
     TestBed.tick();
     const http = TestBed.inject(HttpTestingController);
@@ -138,7 +138,7 @@ describe('Shell admin link', () => {
   it('shows Admin to riders with admin rights only', async () => {
     localStorage.clear();
     TestBed.configureTestingModule({ imports: [Shell], providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }] });
-    TestBed.inject(Session).start('jwt-1');
+    TestBed.inject(Session).start();
     const fixture = TestBed.createComponent(Shell);
     TestBed.tick();
     TestBed.inject(HttpTestingController)

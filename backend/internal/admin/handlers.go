@@ -81,7 +81,7 @@ func (s *Store) Require(permission string) func(http.Handler) http.Handler {
 //	@Summary	List the riders
 //	@Description	Permission admin.users.list.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	Rider
 //	@Router		/api/v1/admin/users [get]
@@ -97,7 +97,7 @@ func (s *Store) ListRiders(w http.ResponseWriter, r *http.Request) {
 //	@Summary	List the roles
 //	@Description	Permission admin.roles.list.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	Role
 //	@Router		/api/v1/admin/roles [get]
@@ -113,7 +113,7 @@ func (s *Store) ListRoles(w http.ResponseWriter, r *http.Request) {
 //	@Summary	List the permissions
 //	@Description	Permission admin.roles.list.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	Permission
 //	@Router		/api/v1/admin/permissions [get]
@@ -140,7 +140,7 @@ type RoleID struct {
 //	@Summary	Create a role
 //	@Description	Permission admin.roles.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		role	body	RoleInput	true	"Name and permissions"
@@ -159,7 +159,7 @@ func (s *Store) CreateRole(w http.ResponseWriter, r *http.Request) {
 //	@Summary	Change a role
 //	@Description	Permission admin.roles.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		id		path	string		true	"Role id"
@@ -214,7 +214,7 @@ func (s *Store) saveRole(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
 //	@Summary	Delete a role
 //	@Description	Permission admin.roles.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		id	path	string	true	"Role id"
 //	@Success	204
 //	@Failure	404	"No such role, or the superadmin role"
@@ -251,7 +251,7 @@ type RiderRolesInput struct {
 //	@Summary	Set a rider's roles
 //	@Description	Permission admin.users.roles.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Param		id		path	string			true	"Rider id"
 //	@Param		roles	body	RiderRolesInput	true	"Role names"
@@ -312,7 +312,7 @@ type BlockedInput struct {
 //	@Summary	Block or unblock a rider
 //	@Description	Permission admin.users.block, and every right the rider has. Blocking ends their sessions.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Param		id		path	string			true	"Rider id"
 //	@Param		blocked	body	BlockedInput	true	"Blocked or not"

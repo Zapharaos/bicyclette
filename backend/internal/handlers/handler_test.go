@@ -12,7 +12,8 @@ func TestValidProfile(t *testing.T) {
 		p  users.Profile
 		ok bool
 	}{
-		{users.Profile{Username: " ana_b ", FirstName: " Ana ", AvatarURL: "https://x/a.png"}, true},
+		{users.Profile{Username: " ana_b ", FirstName: " Ana ", AvatarURL: ""}, true},
+		{users.Profile{AvatarURL: "https://x/a.png"}, false},
 		{users.Profile{AvatarURL: "data:image/jpeg;base64,/9j/4AAQSkZJRg=="}, true},
 		{users.Profile{AvatarURL: "data:image/png;base64,iVBORw0KGgo="}, true},
 		{users.Profile{AvatarURL: "data:image/webp;base64,UklGRgAAAABXRUJQVlA4IA=="}, true},
@@ -23,7 +24,7 @@ func TestValidProfile(t *testing.T) {
 		{users.Profile{Username: "ab"}, false},
 		{users.Profile{AvatarURL: "javascript:alert(1)"}, false},
 		{users.Profile{AvatarURL: "data:image/svg+xml;base64,AAA"}, false},
-		{users.Profile{AvatarURL: "https://" + strings.Repeat("a", maxAvatarURL)}, false},
+		{users.Profile{AvatarURL: "data:image/jpeg;base64,/9j/" + strings.Repeat("AAAA", users.MaxAvatarURL/4)}, false},
 		{users.Profile{FirstName: strings.Repeat("é", 101)}, false},
 	} {
 		if got := validProfile(&c.p); got != c.ok {

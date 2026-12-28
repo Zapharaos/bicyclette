@@ -24,7 +24,6 @@ model/admin-role-input.ts
 model/admin-role.ts
 model/auth-admin-switches.ts
 model/auth-exchange-request.ts
-model/auth-exchange-response.ts
 model/auth-link-response.ts
 model/auth-password-change-request.ts
 model/auth-password-login-request.ts

@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/httprate"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -25,16 +27,15 @@ type PasswordLoginRequest struct {
 	Password string `json:"password" validate:"required"`
 }
 
-// PasswordLogin signs in with username and password. There is no redirect to a provider, so
-// the JWT comes straight back. Brute force is slowed by bcrypt and the /auth rate limit.
+// PasswordLogin signs in with username and password. Brute force is slowed by bcrypt, the /auth
+// rate limit and the limits per account.
 //
 //	@Id			PasswordLogin
 //	@Summary	Sign in with username and password
 //	@Tags		Auth
 //	@Accept		json
-//	@Produce	json
 //	@Param		request	body		PasswordLoginRequest	true	"Credentials"
-//	@Success	200		{object}	ExchangeResponse
+//	@Success	204		"Signed in: the session is in a cookie"
 //	@Failure	400		"Missing username or password"
 //	@Failure	401		{string}	string	"invalid-credentials"
 //	@Failure	403		{string}	string	"account-blocked"
@@ -44,6 +45,13 @@ func (a *Auth) PasswordLogin(w http.ResponseWriter, r *http.Request) {
 	var in PasswordLoginRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil || in.Username == "" || in.Password == "" {
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	// The limit per address comes first: past it, attempts no longer count for the account, so nobody can
+	// shut its owner out from a few addresses. Unknown usernames count too, not to stand out.
+	account := strings.ToLower(strings.TrimSpace(in.Username))
+	ip := httprate.CanonicalizeIP(middleware.GetClientIP(r.Context()))
+	if a.addressTries.RespondOnLimit(w, r, account+" "+ip) || a.accountTries.RespondOnLimit(w, r, account) {
 		return
 	}
 	user, hash, found, err := a.users.FindByUsername(r.Context(), strings.TrimSpace(in.Username))
@@ -63,12 +71,13 @@ func (a *Auth) PasswordLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "account-blocked", http.StatusForbidden)
 		return
 	}
-	token, err := a.issueToken(user.ID)
+	token, err := a.issueToken(user.ID, a.tokenTTL, false)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, ExchangeResponse{Token: token})
+	a.startSession(w, token, a.tokenTTL)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 type PasswordChangeRequest struct {
@@ -83,7 +92,7 @@ type PasswordChangeRequest struct {
 //	@Description	Signs out every other session of the rider.
 //	@Tags			User
 //	@Accept			json
-//	@Security		Bearer
+//	@Security		Session
 //	@Param			request	body		PasswordChangeRequest	true	"Current and new password"
 //	@Success		204
 //	@Failure		400		{string}	string	"password-too-weak"

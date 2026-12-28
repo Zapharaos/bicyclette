@@ -240,6 +240,18 @@ func (s *Store) SyncRoles(ctx context.Context, userID uuid.UUID, managed, grante
 	return tx.Commit()
 }
 
+// LosesRoles reports whether the user has one of the managed roles, and is not the last superadmin.
+func (s *Store) LosesRoles(ctx context.Context, userID uuid.UUID, managed []string) (bool, error) {
+	var loses bool
+	err := s.db.GetContext(ctx, &loses, `WITH su AS (
+			SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id JOIN users u ON u.id = ur.user_id
+			WHERE r.name = 'superadmin' AND NOT u.blocked)
+		SELECT EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1 AND r.name = ANY($2))
+			AND NOT (EXISTS (SELECT 1 FROM su WHERE user_id = $1) AND NOT EXISTS (SELECT 1 FROM su WHERE user_id <> $1))`,
+		userID, pq.Array(managed))
+	return loses, err
+}
+
 // Setting returns the JSON value stored under key.
 func (s *Store) Setting(ctx context.Context, key string) (string, bool, error) {
 	var v string

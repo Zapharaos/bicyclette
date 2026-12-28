@@ -75,7 +75,7 @@ func (in RideInput) valid() bool {
 //	@Id			ListRides
 //	@Summary	List my rides
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		routeId	query	string	false	"Only rides on this route"
 //	@Success	200	{array}	Ride
@@ -115,7 +115,7 @@ type FriendRide struct {
 //	@Id			ListFriendRides
 //	@Summary	List my friends' rides
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	FriendRide
 //	@Router		/api/v1/rides/friends [get]
@@ -153,7 +153,7 @@ func prefixed(alias, columns string) string {
 //	@Id			SaveRide
 //	@Summary	Save a finished ride
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		ride	body	RideInput	true	"The ride"
@@ -186,7 +186,7 @@ func (s *Store) SaveRide(w http.ResponseWriter, r *http.Request) {
 //	@Id			DeleteRide
 //	@Summary	Delete a ride
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		id	path	string	true	"Ride id"
 //	@Success	204
 //	@Failure	404	"No such ride"

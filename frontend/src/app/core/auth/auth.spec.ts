@@ -14,28 +14,22 @@ describe('auth', () => {
     });
   });
 
-  it('sends the token with API calls only', () => {
-    TestBed.inject(Session).start('jwt-123');
-    const http = TestBed.inject(HttpClient);
-    const ctl = TestBed.inject(HttpTestingController);
-
-    http.get('/api/v1/user/me').subscribe();
-    expect(ctl.expectOne('/api/v1/user/me').request.headers.get('Authorization')).toBe('Bearer jwt-123');
-
-    http.get('https://tiles.example.test/1/2/3.png').subscribe();
-    expect(ctl.expectOne('https://tiles.example.test/1/2/3.png').request.headers.has('Authorization')).toBe(false);
+  it('drops the JWT an earlier version stored', () => {
+    localStorage.setItem('bicyclette.token', 'old-jwt');
+    expect(TestBed.inject(Session).signedIn()).toBe(false);
+    expect(localStorage.length).toBe(0);
   });
 
-  it('signs out and goes to the login page when the API refuses the token', () => {
+  it('signs out and goes to the login page when the API refuses the session', () => {
     const session = TestBed.inject(Session);
-    session.start('expired-jwt');
+    session.start();
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 
     TestBed.inject(HttpClient).get('/api/v1/user/me').subscribe({ error: () => undefined });
     TestBed.inject(HttpTestingController).expectOne('/api/v1/user/me').flush('', { status: 401, statusText: 'Unauthorized' });
 
     expect(session.signedIn()).toBe(false);
-    expect(localStorage.getItem('bicyclette.token')).toBeNull();
+    expect(localStorage.getItem('bicyclette.signed-in')).toBeNull();
     expect(navigate).toHaveBeenCalledWith(['/login'], { queryParams: { error: 'expired' } });
   });
 });

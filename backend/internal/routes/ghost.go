@@ -67,7 +67,7 @@ func (s *Store) Ghost(ctx context.Context, userID, rideID uuid.UUID) (Ghost, err
 //	@Id			ListGhosts
 //	@Summary	List rides to race as a ghost on a route
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id	path	string	true	"Route id"
 //	@Success	200	{array}	FriendRide
@@ -93,7 +93,7 @@ func (s *Store) ListGhosts(w http.ResponseWriter, r *http.Request) {
 //	@Id			GetGhost
 //	@Summary	Get a ride as a ghost
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id	path	string	true	"Ride id"
 //	@Success	200	{object}	Ghost

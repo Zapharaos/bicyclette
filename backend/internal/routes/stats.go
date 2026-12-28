@@ -84,7 +84,7 @@ const totalsColumns = `count(*) AS rides, coalesce(sum(distance_m), 0) AS distan
 //	@Id			GetRideStats
 //	@Summary	My ride statistics
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		period	query	string	false	"week (default, starts Monday), month or year"
 //	@Param		tz		query	string	false	"IANA time zone for period boundaries, default UTC"

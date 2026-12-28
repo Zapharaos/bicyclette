@@ -31,10 +31,10 @@ import (
 //	@version					1.0
 //	@description				Indoor cycling: riders, routes, rides.
 //	@BasePath					/
-//	@securityDefinitions.apikey	Bearer
-//	@in							header
-//	@name						Authorization
-//	@description				"Bearer <JWT>", from /api/v1/auth/exchange or /api/v1/auth/password/login.
+//	@securityDefinitions.apikey	Session
+//	@in							cookie
+//	@name						bicyclette_session
+//	@description				Set by /api/v1/auth/exchange and /api/v1/auth/password/login.
 
 var (
 	// Version is the binary version + build number

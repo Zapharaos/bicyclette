@@ -92,11 +92,52 @@ func (c *oidcClient) account(ctx context.Context, s OIDCSettings, code string, f
 	if err := idToken.Claims(&claims); err != nil {
 		return externalAccount{}, err
 	}
+	acc, err := identify(ctx, provider, s, tok, idToken.Subject, claims)
+	acc.refreshToken = tok.RefreshToken
+	return acc, err
+}
+
+// refresh trades a refresh token for new tokens. The provider refuses (invalid_grant) once the access is withdrawn.
+func (c *oidcClient) refresh(ctx context.Context, s OIDCSettings, refreshToken string) (*oauth2.Token, error) {
+	_, cfg, err := c.setup(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	return cfg.TokenSource(oidc.ClientContext(ctx, providerClient), &oauth2.Token{RefreshToken: refreshToken}).Token()
+}
+
+// refreshed reads who the refreshed tokens are about. The new ID token is optional: userinfo can say it all.
+func (c *oidcClient) refreshed(ctx context.Context, s OIDCSettings, tok *oauth2.Token, subject string) (externalAccount, error) {
+	provider, cfg, err := c.setup(ctx, s)
+	if err != nil {
+		return externalAccount{}, err
+	}
+	ctx = oidc.ClientContext(ctx, providerClient)
+	claims := map[string]any{}
+	if rawID, _ := tok.Extra("id_token").(string); rawID != "" {
+		idToken, err := provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}).Verify(ctx, rawID)
+		if err != nil {
+			return externalAccount{}, err
+		}
+		if idToken.Subject != subject {
+			return externalAccount{}, errors.New("refreshed ID token is about another user")
+		}
+		if err := idToken.Claims(&claims); err != nil {
+			return externalAccount{}, err
+		}
+	} else if _, err := userInfo(ctx, provider, tok, subject); err != nil {
+		return externalAccount{}, fmt.Errorf("no ID token, and userinfo: %w", err)
+	}
+	return identify(ctx, provider, s, tok, subject, claims)
+}
+
+// identify reads who the tokens are about, and refuses people without an allowed role.
+func identify(ctx context.Context, provider *oidc.Provider, s OIDCSettings, tok *oauth2.Token, subject string, claims map[string]any) (externalAccount, error) {
 	// Some providers only put email or picture in the userinfo answer: it fills the missing claims.
 	if provider.UserInfoEndpoint() != "" {
-		if extra, err := userInfo(ctx, provider, tok, idToken.Subject); err == nil {
+		if extra, err := userInfo(ctx, provider, tok, subject); err == nil {
 			mergeUserInfo(claims, extra)
-		} else if s.usesRoles() && claimRoles(claims, s.RolesClaim) == nil {
+		} else if _, sent := claimRoles(claims, s.RolesClaim); s.usesRoles() && !sent {
 			// Unknown roles are not "no roles": going on would remove the managed ones.
 			return externalAccount{}, fmt.Errorf("userinfo, needed for the roles: %w", err)
 		} else {
@@ -104,7 +145,7 @@ func (c *oidcClient) account(ctx context.Context, s OIDCSettings, code string, f
 		}
 	}
 
-	roles := claimRoles(claims, s.RolesClaim)
+	roles, sent := claimRoles(claims, s.RolesClaim)
 	if len(s.AllowedRoles) > 0 && !slices.ContainsFunc(s.AllowedRoles, func(r string) bool { return slices.Contains(roles, r) }) {
 		return externalAccount{}, reasonError("role-denied")
 	}
@@ -125,10 +166,11 @@ func (c *oidcClient) account(ctx context.Context, s OIDCSettings, code string, f
 		emailPtr = &email
 	}
 	return externalAccount{
-		identity:      users.Identity{Provider: providerOIDC, Subject: idToken.Subject},
+		identity:      users.Identity{Provider: providerOIDC, Subject: subject},
 		profile:       users.User{DisplayName: name, AvatarURL: picture, Email: emailPtr},
 		emailVerified: verified,
 		roles:         roles,
+		rolesSent:     sent,
 	}, nil
 }
 
@@ -161,20 +203,23 @@ func mergeUserInfo(claims, extra map[string]any) {
 
 // claimRoles reads the roles at a claim path ("groups", "realm_access.roles", `\.` for a
 // literal dot). The value may be a list or a comma-separated string.
-func claimRoles(claims map[string]any, path string) []string {
+// sent is false when there is nothing readable there, which is not the same as an empty list.
+func claimRoles(claims map[string]any, path string) (roles []string, sent bool) {
 	if path == "" {
-		return nil
+		return nil, false
 	}
 	var value any = claims
 	for _, key := range strings.Split(strings.ReplaceAll(path, `\.`, "\x00"), ".") {
 		m, ok := value.(map[string]any)
 		if !ok {
-			return nil
+			return nil, false
 		}
-		value = m[strings.ReplaceAll(key, "\x00", ".")]
+		if value, ok = m[strings.ReplaceAll(key, "\x00", ".")]; !ok {
+			return nil, false
+		}
 	}
-	var roles []string
 	switch v := value.(type) {
+	case nil: // how some providers write an empty list
 	case []any:
 		for _, item := range v {
 			if role, ok := item.(string); ok && role != "" {
@@ -187,8 +232,10 @@ func claimRoles(claims map[string]any, path string) []string {
 				roles = append(roles, role)
 			}
 		}
+	default:
+		return nil, false
 	}
-	return roles
+	return roles, true
 }
 
 func firstString(claims map[string]any, keys ...string) string {

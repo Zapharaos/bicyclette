@@ -1,22 +1,28 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, signal } from '@angular/core';
 
-const STORAGE_KEY = 'bicyclette.token';
+const STORAGE_KEY = 'bicyclette.signed-in';
 
-/** The rider's JWT. Kept in localStorage so a ride never starts with a login screen. */
+/**
+ * Whether the rider is signed in on this device. The session itself is a cookie that scripts cannot read;
+ * this only tells which pages to show, without waiting for the server.
+ */
 @Injectable({ providedIn: 'root' })
 export class Session {
-  private readonly _token = signal<string | null>(localStorage.getItem(STORAGE_KEY));
+  private readonly _signedIn = signal(localStorage.getItem(STORAGE_KEY) !== null);
 
-  readonly token = this._token.asReadonly();
-  readonly signedIn = computed(() => this._token() !== null);
+  readonly signedIn = this._signedIn.asReadonly();
 
-  start(token: string): void {
-    localStorage.setItem(STORAGE_KEY, token);
-    this._token.set(token);
+  constructor() {
+    localStorage.removeItem('bicyclette.token'); // earlier versions kept the JWT here
+  }
+
+  start(): void {
+    localStorage.setItem(STORAGE_KEY, '1');
+    this._signedIn.set(true);
   }
 
   end(): void {
     localStorage.removeItem(STORAGE_KEY);
-    this._token.set(null);
+    this._signedIn.set(false);
   }
 }

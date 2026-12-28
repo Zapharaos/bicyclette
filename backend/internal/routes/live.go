@@ -179,7 +179,7 @@ func (s *Store) liveRide(userID uuid.UUID, now time.Time, follow bool) (LiveRide
 //	@Id			ShareLiveRide
 //	@Summary	Share the ride I am riding with my other devices
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		ride	body	LiveRideInput	true	"The ride right now"
@@ -201,7 +201,7 @@ func (s *Store) ShareLiveRide(w http.ResponseWriter, r *http.Request) {
 //	@Id			CommandLiveRide
 //	@Summary	Control the ride I am riding on another device
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Param		command	body	LiveCommandInput	true	"easier, harder, pause, resume or end"
 //	@Success	204
@@ -233,7 +233,7 @@ func (s *Store) CommandLiveRide(w http.ResponseWriter, r *http.Request) {
 //	@Id			GetLiveRide
 //	@Summary	Get the ride I am riding on another device
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		follow	query	bool	false	"True from a screen following the ride, so the riding one shares it often"
 //	@Success	200	{object}	LiveRide

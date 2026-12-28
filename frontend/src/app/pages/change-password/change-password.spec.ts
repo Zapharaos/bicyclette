@@ -16,7 +16,7 @@ describe('ChangePassword', () => {
       providers: [provideRouter([]), provideHttpClient(withInterceptors([authInterceptor])), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }],
     });
     const session = TestBed.inject(Session);
-    session.start('jwt-1');
+    session.start();
     const fixture = TestBed.createComponent(ChangePassword);
     await fixture.whenStable(); // ngModel writes its first values asynchronously
     const el = fixture.nativeElement as HTMLElement;
