@@ -25,9 +25,9 @@ describe('AuthCallback', () => {
     const { navigate, http } = render('ticket-1');
     const req = http.expectOne('/api/v1/auth/exchange');
     expect(req.request.body).toEqual({ code: 'ticket-1' });
-    req.flush({ token: 'jwt-1' });
+    req.flush(null, { status: 204, statusText: 'No Content' });
 
-    expect(TestBed.inject(Session).token()).toBe('jwt-1');
+    expect(TestBed.inject(Session).signedIn()).toBe(true);
     expect(navigate).toHaveBeenCalledWith(['/ride'], { replaceUrl: true });
   });
 

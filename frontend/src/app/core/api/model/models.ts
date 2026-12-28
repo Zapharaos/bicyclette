@@ -1,3 +1,4 @@
+export * from './admin-blocked-input';
 export * from './admin-permission';
 export * from './admin-rider';
 export * from './admin-rider-roles-input';
@@ -6,7 +7,6 @@ export * from './admin-role-id';
 export * from './admin-role-input';
 export * from './auth-admin-switches';
 export * from './auth-exchange-request';
-export * from './auth-exchange-response';
 export * from './auth-link-response';
 export * from './auth-password-change-request';
 export * from './auth-password-login-request';

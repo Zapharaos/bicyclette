@@ -25,7 +25,6 @@ export interface RoutesFriendRide {
      * Parts the ride was ridden in; 0 for rides recorded before samples were kept (no export).
      */
     parts: number;
-    riderAvatarUrl: string;
     riderId: string;
     riderName: string;
     routeId?: string;

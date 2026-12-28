@@ -21,6 +21,8 @@ type User struct {
 	// HasPassword: the account can sign in with username and password.
 	HasPassword bool      `db:"has_password" json:"hasPassword" validate:"required"`
 	CreatedAt   time.Time `db:"created_at" json:"createdAt" validate:"required"`
+	// Blocked: an admin shut the account out, it can no longer sign in.
+	Blocked bool `db:"blocked" json:"-"`
 }
 
 // Identity links a user to an account at a provider. Tokens are already encrypted;
@@ -41,7 +43,7 @@ type Profile struct {
 	Username  string `json:"username" validate:"required"`
 	FirstName string `json:"firstName" validate:"required"`
 	LastName  string `json:"lastName" validate:"required"`
-	// AvatarURL is an https:// link or a data:image/ URL, "" for none.
+	// AvatarURL is a data:image/ URL, "" for none.
 	AvatarURL string `json:"avatarUrl" validate:"required"`
 }
 
@@ -75,10 +77,17 @@ type Store interface {
 	// UpdateProfile saves the rider's own names and picture and answers the updated user.
 	// An empty username keeps the current one; ErrUsernameTaken when another rider has it.
 	UpdateProfile(ctx context.Context, id uuid.UUID, p Profile) (User, error)
-	// SetPassword stores a new password hash.
-	SetPassword(ctx context.Context, id uuid.UUID, hash []byte) error
+	// SetPassword stores a new password hash and refuses the user's JWTs issued before at, except keep.
+	SetPassword(ctx context.Context, id uuid.UUID, hash []byte, keep uuid.UUID, at time.Time) error
 	// RevokeToken refuses the JWT with this id from now until it expires.
 	RevokeToken(ctx context.Context, jti uuid.UUID, expiresAt time.Time) error
-	// IsTokenRevoked reports whether the JWT with this id was signed out.
-	IsTokenRevoked(ctx context.Context, jti uuid.UUID) (bool, error)
+	// IsTokenRevoked reports whether the user's JWT was signed out, by itself or by a password change, or the user
+	// blocked, or for an SSO session, withdrawn by the provider.
+	IsTokenRevoked(ctx context.Context, userID, jti uuid.UUID, issuedAt time.Time, sso bool) (bool, error)
+	// DueForRecheck claims the user's SSO identity when its last check is older than every: one caller gets it.
+	DueForRecheck(ctx context.Context, userID uuid.UUID, every time.Duration) (Identity, bool, error)
+	// ReplaceRefreshToken stores the identity's new refresh token, unless a sign-in replaced it meanwhile.
+	ReplaceRefreshToken(ctx context.Context, id Identity, refreshToken []byte) error
+	// EndSSOSessions refuses the user's SSO sessions opened before at, unless they signed in again meanwhile.
+	EndSSOSessions(ctx context.Context, id Identity, at time.Time) error
 }

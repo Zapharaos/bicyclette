@@ -1,7 +1,7 @@
 // Package grouprides lets friends ride the host's route at the same time and see each other on it.
 //
 // Each rider's screen posts its distance once a second and gets everyone's back in the answer:
-// one request does both ways, needs no streaming connection, and carries the usual Bearer token.
+// one request does both ways, needs no streaming connection, and carries the usual session cookie.
 package grouprides
 
 import (
@@ -244,7 +244,7 @@ func uuidArray(ids []uuid.UUID) string {
 //	@Id			CreateGroupRide
 //	@Summary	Create a group ride
 //	@Tags		GroupRides
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		groupRide	body	CreateInput	true	"Route and friends"
@@ -271,7 +271,7 @@ func (s *Store) CreateGroupRide(w http.ResponseWriter, r *http.Request) {
 //	@Id			ListInvites
 //	@Summary	List my group rides and invites
 //	@Tags		GroupRides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	Invite
 //	@Router		/api/v1/group-rides/invites [get]
@@ -289,7 +289,7 @@ func (s *Store) ListInvites(w http.ResponseWriter, r *http.Request) {
 //	@Id			JoinGroupRide
 //	@Summary	Join a group ride
 //	@Tags		GroupRides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id	path	string	true	"Group ride id"
 //	@Success	200	{object}	Joined
@@ -309,7 +309,7 @@ func (s *Store) JoinGroupRide(w http.ResponseWriter, r *http.Request) {
 //	@Id			DeclineGroupRide
 //	@Summary	Decline a group-ride invite
 //	@Tags		GroupRides
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		id	path	string	true	"Group ride id"
 //	@Success	204
 //	@Failure	404	"No such invite"
@@ -327,7 +327,7 @@ func (s *Store) DeclineGroupRide(w http.ResponseWriter, r *http.Request) {
 //	@Id			StartGroupRide
 //	@Summary	Start a group ride
 //	@Tags		GroupRides
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		id	path	string	true	"Group ride id"
 //	@Success	204
 //	@Failure	404	"No such group ride you host"
@@ -345,7 +345,7 @@ func (s *Store) StartGroupRide(w http.ResponseWriter, r *http.Request) {
 //	@Id			PostPosition
 //	@Summary	Share my position, get everyone's
 //	@Tags		GroupRides
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		id			path	string			true	"Group ride id"

@@ -18,12 +18,15 @@ import (
 // maxGPX bounds an upload: a long day's track with timestamps and sensor data stays well under it.
 const maxGPX = 20 << 20
 
+// importSlots bounds the files read at once: each takes a core, and memory several times its size.
+var importSlots = make(chan struct{}, 2)
+
 // ListRoutes answers the rider's routes, newest first.
 //
 //	@Id			ListRoutes
 //	@Summary	List my routes
 //	@Tags		Routes
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	Summary
 //	@Router		/api/v1/routes [get]
@@ -43,12 +46,12 @@ func (s *Store) ListRoutes(w http.ResponseWriter, r *http.Request) {
 //	@Id			ImportRoute
 //	@Summary	Import a GPX file
 //	@Tags		Routes
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		multipart/form-data
 //	@Produce	json
 //	@Param		file	formData	file	true	"GPX file, up to 20 MB"
 //	@Success	200	{object}	Summary
-//	@Failure	400	{string}	string	"gpx-invalid or gpx-no-track"
+//	@Failure	400	{string}	string	"gpx-invalid, gpx-no-track or gpx-too-long"
 //	@Router		/api/v1/routes [post]
 func (s *Store) ImportRoute(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxGPX+1<<16)
@@ -58,10 +61,19 @@ func (s *Store) ImportRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	select {
+	case importSlots <- struct{}{}:
+	case <-r.Context().Done(): // the client left, or the request timed out
+		return
+	}
 	name, points, duration, err := ParseGPX(file)
+	<-importSlots
 	switch {
 	case errors.Is(err, ErrNoTrack):
 		http.Error(w, "gpx-no-track", http.StatusBadRequest)
+		return
+	case errors.Is(err, ErrTooLong):
+		http.Error(w, "gpx-too-long", http.StatusBadRequest)
 		return
 	case err != nil:
 		http.Error(w, "gpx-invalid", http.StatusBadRequest)
@@ -91,7 +103,7 @@ func (s *Store) ImportRoute(w http.ResponseWriter, r *http.Request) {
 //	@Id			GetRoute
 //	@Summary	Get a route with its track
 //	@Tags		Routes
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id	path	string	true	"Route id"
 //	@Success	200	{object}	Route
@@ -121,7 +133,7 @@ func (s *Store) GetRoute(w http.ResponseWriter, r *http.Request) {
 //	@Id			CopyRoute
 //	@Summary	Copy a friend's route to my routes
 //	@Tags		Routes
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id	path	string	true	"Route id"
 //	@Success	200	{object}	Summary
@@ -151,7 +163,7 @@ func (s *Store) CopyRoute(w http.ResponseWriter, r *http.Request) {
 //	@Id			DeleteRoute
 //	@Summary	Delete a route
 //	@Tags		Routes
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		id	path	string	true	"Route id"
 //	@Success	204
 //	@Failure	404	"No such route"

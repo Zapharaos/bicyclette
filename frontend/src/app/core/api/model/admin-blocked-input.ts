@@ -9,7 +9,7 @@
  */
 
 
-export interface AuthExchangeResponse { 
-    token: string;
+export interface AdminBlockedInput { 
+    blocked: boolean;
 }
 

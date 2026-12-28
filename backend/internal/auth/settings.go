@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -11,12 +12,18 @@ import (
 	"go.uber.org/zap"
 )
 
+// ErrLastSuperadmin refuses a change that would leave nobody able to run the instance.
+var ErrLastSuperadmin = errors.New("the last superadmin cannot lose the role")
+
 // SettingStore keeps what the admin panel changes and the roles SSO hands out (admin.Store).
 type SettingStore interface {
 	Setting(ctx context.Context, key string) (string, bool, error)
 	SetSetting(ctx context.Context, key, value string) error
-	// SyncRoles gives the user exactly the granted roles among the managed ones.
+	// SyncRoles gives the user exactly the granted roles among the managed ones, or answers ErrLastSuperadmin.
 	SyncRoles(ctx context.Context, userID uuid.UUID, managed, granted []string) error
+	// LosesRoles reports whether the user would lose something without the managed roles.
+	// The last superadmin would not: they keep theirs.
+	LosesRoles(ctx context.Context, userID uuid.UUID, managed []string) (bool, error)
 }
 
 const switchesKey = "auth.switches"
@@ -81,7 +88,7 @@ type AdminSwitches struct {
 //	@Summary	Sign-in switches
 //	@Description	Permission admin.settings.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{object}	AdminSwitches
 //	@Router		/api/v1/admin/settings/sign-in [get]
@@ -108,7 +115,7 @@ func (a *Auth) GetSwitches(w http.ResponseWriter, r *http.Request) {
 //	@Summary	Change the sign-in switches
 //	@Description	Permission admin.settings.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		switches	body	Switches	true	"Switches"
@@ -200,7 +207,7 @@ func SettingsFromConfig() Settings {
 			Enabled:              viper.GetBool("auth.oidc.enabled"),
 			ProviderName:         viper.GetString("auth.oidc.provider_name"),
 			IconURL:              iconURL(viper.GetString("auth.oidc.icon_url")),
-			IssuerURL:            strings.TrimRight(viper.GetString("auth.oidc.issuer_url"), "/"),
+			IssuerURL:            strings.TrimSpace(viper.GetString("auth.oidc.issuer_url")),
 			ClientID:             viper.GetString("auth.oidc.client_id"),
 			ClientSecret:         viper.GetString("auth.oidc.client_secret"),
 			RedirectURL:          viper.GetString("auth.oidc.redirect_url"),
@@ -226,6 +233,11 @@ func iconURL(raw string) string {
 
 func (o OIDCSettings) usable() bool {
 	return o.Enabled && o.IssuerURL != "" && o.ClientID != "" && o.RedirectURL != ""
+}
+
+// usesRoles reports whether a sign-in depends on the provider roles.
+func (o OIDCSettings) usesRoles() bool {
+	return len(o.AllowedRoles) > 0 || len(o.AdminRoles) > 0 || len(o.RoleMapping) > 0
 }
 
 func (s Settings) linkable(provider string) bool {

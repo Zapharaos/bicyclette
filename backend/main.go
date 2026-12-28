@@ -31,10 +31,10 @@ import (
 //	@version					1.0
 //	@description				Indoor cycling: riders, routes, rides.
 //	@BasePath					/
-//	@securityDefinitions.apikey	Bearer
-//	@in							header
-//	@name						Authorization
-//	@description				"Bearer <JWT>", from /api/v1/auth/exchange or /api/v1/auth/password/login.
+//	@securityDefinitions.apikey	Session
+//	@in							cookie
+//	@name						bicyclette_session
+//	@description				Set by /api/v1/auth/exchange and /api/v1/auth/password/login.
 
 var (
 	// Version is the binary version + build number
@@ -67,13 +67,15 @@ func main() {
 	}
 
 	rts := routes.NewStore(db)
-	r := router.New(a, store, adminStore, rts, friends.NewStore(db), grouprides.NewStore(db, rts))
+	r := router.New(db.PingContext, a, store, adminStore, rts, friends.NewStore(db), grouprides.NewStore(db, rts))
 
 	srv := &http.Server{
 		Addr:    fmt.Sprintf("%s:%d", viper.GetString("server.host"), viper.GetInt("server.port")),
 		Handler: r.Router,
 		// Slow clients must not hold connections open forever (Slowloris).
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       5 * time.Minute, // a 20 MB import on a slow connection fits
+		IdleTimeout:       2 * time.Minute,
 	}
 
 	done := make(chan os.Signal, 1)

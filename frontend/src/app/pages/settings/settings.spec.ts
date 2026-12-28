@@ -14,15 +14,15 @@ describe('Settings', () => {
       imports: [Settings],
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }],
     });
-    TestBed.inject(Session).start('jwt-1');
+    TestBed.inject(Session).start();
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(Settings);
     fixture.detectChanges();
     [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) => b.textContent?.includes('Sign out'))!.click();
-    return { navigate, http: TestBed.inject(HttpTestingController) };
+    return { navigate, fixture, http: TestBed.inject(HttpTestingController) };
   }
 
-  it('revokes the token on the server, then signs out', () => {
+  it('ends the session on the server, then signs out', () => {
     const { navigate, http } = signOut();
     expect(TestBed.inject(Session).signedIn()).toBe(true);
     http.expectOne('/api/v1/auth/sign-out').flush(null, { status: 204, statusText: 'No Content' });
@@ -30,10 +30,12 @@ describe('Settings', () => {
     expect(navigate).toHaveBeenCalledWith(['/login']);
   });
 
-  it('still signs out here when the server cannot be reached', () => {
-    const { http } = signOut();
+  it('stays signed in, and says so, when the server cannot be reached: only it can remove the cookie', () => {
+    const { http, fixture } = signOut();
     http.expectOne('/api/v1/auth/sign-out').error(new ProgressEvent('error'));
-    expect(TestBed.inject(Session).signedIn()).toBe(false);
+    fixture.detectChanges();
+    expect(TestBed.inject(Session).signedIn()).toBe(true);
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('still signed in');
   });
 });
 
@@ -44,7 +46,7 @@ describe('Settings sign-in methods', () => {
       imports: [Settings],
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }],
     });
-    TestBed.inject(Session).start('jwt-1');
+    TestBed.inject(Session).start();
     const fixture = TestBed.createComponent(Settings);
     TestBed.tick();
     const http = TestBed.inject(HttpTestingController);
@@ -83,7 +85,7 @@ describe('Settings profile', () => {
       imports: [Settings],
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: BASE_PATH, useValue: '' }],
     });
-    TestBed.inject(Session).start('jwt-1');
+    TestBed.inject(Session).start();
     const fixture = TestBed.createComponent(Settings);
     TestBed.tick();
     const http = TestBed.inject(HttpTestingController);

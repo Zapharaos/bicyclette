@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -15,10 +16,21 @@ import (
 type ctxKey struct{}
 
 // session is what a valid JWT says: who, which token, until when.
+// claims is the JWT. SSO marks a session the OpenID Connect provider opened, and may end.
+type claims struct {
+	jwt.RegisteredClaims
+	SSO bool `json:"sso,omitempty"`
+}
+
+// sessionCookie holds the JWT, out of reach of the page's scripts.
+const sessionCookie = "bicyclette_session"
+
 type session struct {
 	userID    uuid.UUID
 	jti       uuid.UUID
+	issuedAt  time.Time
 	expiresAt time.Time
+	sso       bool
 }
 
 // UserID returns the id of the signed-in user, set by Middleware.
@@ -27,19 +39,19 @@ func UserID(ctx context.Context) (uuid.UUID, bool) {
 	return s.userID, ok
 }
 
-func (a *Auth) issueToken(userID uuid.UUID) (string, error) {
+func (a *Auth) issueToken(userID uuid.UUID, ttl time.Duration, sso bool) (string, error) {
 	now := time.Now()
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims{SSO: sso, RegisteredClaims: jwt.RegisteredClaims{
 		ID:        uuid.NewString(),
 		Subject:   userID.String(),
 		IssuedAt:  jwt.NewNumericDate(now),
 		NotBefore: jwt.NewNumericDate(now),
-		ExpiresAt: jwt.NewNumericDate(now.Add(a.tokenTTL)),
-	}).SignedString(a.signingKey)
+		ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
+	}}).SignedString(a.signingKey)
 }
 
 func (a *Auth) parseToken(raw string) (session, error) {
-	var claims jwt.RegisteredClaims
+	var claims claims
 	_, err := jwt.ParseWithClaims(raw, &claims, func(t *jwt.Token) (any, error) {
 		// Only HMAC: refuses "alg: none" and algorithm-confusion tokens.
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
@@ -58,23 +70,38 @@ func (a *Auth) parseToken(raw string) (session, error) {
 	if err != nil {
 		return session{}, err
 	}
-	return session{userID: userID, jti: jti, expiresAt: claims.ExpiresAt.Time}, nil
+	if claims.IssuedAt == nil {
+		return session{}, errors.New("token without issue time") // a password change could not revoke it
+	}
+	return session{userID: userID, jti: jti, issuedAt: claims.IssuedAt.Time, expiresAt: claims.ExpiresAt.Time, sso: claims.SSO}, nil
 }
 
-// Middleware lets a request through only with a valid, not signed-out "Authorization: Bearer <jwt>".
+// startSession hands the browser its session until ttl is over; an empty token ends it.
+func (a *Auth) startSession(w http.ResponseWriter, token string, ttl time.Duration) {
+	maxAge := int(ttl.Seconds())
+	if token == "" {
+		maxAge = -1
+	}
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is on whenever the app is on https; plain http is local development
+		Name: sessionCookie, Value: token, Path: "/api", MaxAge: maxAge,
+		HttpOnly: true, Secure: strings.HasPrefix(a.appURL, "https://"), SameSite: http.SameSiteStrictMode,
+	})
+}
+
+// Middleware lets a request through only with a valid, not signed-out session cookie.
 func (a *Auth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || raw == "" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		s, err := a.parseToken(raw)
+		c, err := r.Cookie(sessionCookie)
 		if err != nil {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		revoked, err := a.users.IsTokenRevoked(r.Context(), s.jti)
+		s, err := a.parseToken(c.Value)
+		if err != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		revoked, err := a.users.IsTokenRevoked(r.Context(), s.userID, s.jti, s.issuedAt, s.sso)
 		if err != nil {
 			zap.L().Error("Cannot check token revocation", zap.Error(err))
 			w.WriteHeader(http.StatusInternalServerError)
@@ -83,6 +110,9 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		if revoked {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
+		}
+		if s.sso {
+			a.recheck(r.Context(), s.userID)
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, s)))
 	})
@@ -93,7 +123,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 //	@Id			SignOut
 //	@Summary	Sign out
 //	@Tags		Auth
-//	@Security	Bearer
+//	@Security	Session
 //	@Success	204
 //	@Failure	401	"Not signed in"
 //	@Router		/api/v1/auth/sign-out [post]
@@ -104,5 +134,6 @@ func (a *Auth) SignOut(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	a.startSession(w, "", 0)
 	w.WriteHeader(http.StatusNoContent)
 }

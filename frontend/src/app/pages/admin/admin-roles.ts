@@ -4,6 +4,8 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
 
 import { AdminService } from '@core/api';
+import { CurrentUser } from '@core/auth/current-user';
+import { can } from '@core/auth/permissions';
 import { ask } from '@core/ui/confirm';
 import { Permission, Role, SUPERADMIN, explain } from './admin-api';
 
@@ -23,7 +25,7 @@ import { Permission, Role, SUPERADMIN, explain } from './admin-api';
         <article class="mt-4 rounded-2xl border border-line bg-surface p-4 sm:p-5" [attr.aria-label]="'Role ' + role.name">
           <div class="flex items-center gap-4">
             <h3 class="flex-1 text-lg font-semibold">{{ role.name }}</h3>
-            @if (canEdit() && role.name !== superadmin) {
+            @if (canEdit() && role.name !== superadmin && holds(role.permissions)) {
               <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="busy()" (click)="remove(role)">Delete</button>
             }
           </div>
@@ -36,7 +38,7 @@ import { Permission, Role, SUPERADMIN, explain } from './admin-api';
                       type="checkbox"
                       class="size-5 accent-go disabled:opacity-50"
                       [checked]="role.permissions.includes(permission.value)"
-                      [disabled]="!canEdit() || busy()"
+                      [disabled]="!canEdit() || busy() || !holds([permission.value, ...role.permissions])"
                       (change)="toggle(role, permission.value, $any($event.target).checked)"
                     />
                     <span>{{ permission.description }}</span>
@@ -62,6 +64,7 @@ import { Permission, Role, SUPERADMIN, explain } from './admin-api';
 })
 export class AdminRoles {
   private readonly api = inject(AdminService);
+  private readonly me = inject(CurrentUser).user;
   readonly canEdit = input(false);
 
   protected readonly superadmin = SUPERADMIN;
@@ -73,6 +76,11 @@ export class AdminRoles {
   /** "*" belongs to superadmin alone. */
   protected grantable(): Permission[] {
     return (this.permissions.value() ?? []).filter((p) => p.value !== '*');
+  }
+
+  /** The server refuses changing rights you do not have yourself. */
+  protected holds(permissions: string[]): boolean {
+    return permissions.every((p) => can(this.me.value()?.permissions, p));
   }
 
   protected toggle(role: Role, permission: string, on: boolean): void {

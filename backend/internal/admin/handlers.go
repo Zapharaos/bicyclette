@@ -20,6 +20,41 @@ func Has(perms []string, permission string) bool {
 	return slices.Contains(perms, "*") || slices.Contains(perms, permission)
 }
 
+// allowed refuses (403) a change to rights the signed-in rider does not have: someone who may only
+// edit roles would otherwise give themself all the others.
+func (s *Store) allowed(w http.ResponseWriter, r *http.Request, rights []string) bool {
+	userID, _ := auth.UserID(r.Context())
+	perms, err := s.UserPermissions(r.Context(), userID)
+	if err != nil {
+		zap.L().Error("allowed: permissions", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return false
+	}
+	for _, right := range rights {
+		if !Has(perms, right) {
+			w.WriteHeader(http.StatusForbidden)
+			return false
+		}
+	}
+	return true
+}
+
+// roleAllowed is allowed for the rights role id has now (none when it does not exist) and those it would get.
+func (s *Store) roleAllowed(w http.ResponseWriter, r *http.Request, id uuid.UUID, wanted []string) bool {
+	roles, err := s.Roles(r.Context())
+	if err != nil {
+		zap.L().Error("roleAllowed: roles", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return false
+	}
+	for _, role := range roles {
+		if role.ID == id {
+			wanted = append(wanted, role.Permissions...)
+		}
+	}
+	return s.allowed(w, r, wanted)
+}
+
 // Require refuses riders whose roles do not grant permission. Use after auth.Middleware.
 func (s *Store) Require(permission string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -46,7 +81,7 @@ func (s *Store) Require(permission string) func(http.Handler) http.Handler {
 //	@Summary	List the riders
 //	@Description	Permission admin.users.list.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	Rider
 //	@Router		/api/v1/admin/users [get]
@@ -62,7 +97,7 @@ func (s *Store) ListRiders(w http.ResponseWriter, r *http.Request) {
 //	@Summary	List the roles
 //	@Description	Permission admin.roles.list.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	Role
 //	@Router		/api/v1/admin/roles [get]
@@ -78,7 +113,7 @@ func (s *Store) ListRoles(w http.ResponseWriter, r *http.Request) {
 //	@Summary	List the permissions
 //	@Description	Permission admin.roles.list.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	Permission
 //	@Router		/api/v1/admin/permissions [get]
@@ -105,7 +140,7 @@ type RoleID struct {
 //	@Summary	Create a role
 //	@Description	Permission admin.roles.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		role	body	RoleInput	true	"Name and permissions"
@@ -124,7 +159,7 @@ func (s *Store) CreateRole(w http.ResponseWriter, r *http.Request) {
 //	@Summary	Change a role
 //	@Description	Permission admin.roles.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		id		path	string		true	"Role id"
@@ -155,6 +190,9 @@ func (s *Store) saveRole(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
 		http.Error(w, "role-name-invalid", http.StatusBadRequest)
 		return
 	}
+	if !s.roleAllowed(w, r, id, in.Permissions) {
+		return
+	}
 	id, err := s.SaveRole(r.Context(), id, in.Name, in.Permissions)
 	var pqErr *pq.Error
 	switch {
@@ -176,7 +214,7 @@ func (s *Store) saveRole(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
 //	@Summary	Delete a role
 //	@Description	Permission admin.roles.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		id	path	string	true	"Role id"
 //	@Success	204
 //	@Failure	404	"No such role, or the superadmin role"
@@ -186,6 +224,9 @@ func (s *Store) RemoveRole(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if !s.roleAllowed(w, r, id, nil) {
 		return
 	}
 	switch err := s.DeleteRole(r.Context(), id); {
@@ -204,13 +245,13 @@ type RiderRolesInput struct {
 	Roles []string `json:"roles" validate:"required"`
 }
 
-// UpdateRiderRoles replaces a rider's roles. Only a superadmin grants or removes superadmin.
+// UpdateRiderRoles replaces a rider's roles. Granting or removing a role takes every right it gives.
 //
 //	@Id			UpdateRiderRoles
 //	@Summary	Set a rider's roles
 //	@Description	Permission admin.users.roles.update.
 //	@Tags		Admin
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Param		id		path	string			true	"Rider id"
 //	@Param		roles	body	RiderRolesInput	true	"Role names"
@@ -229,31 +270,88 @@ func (s *Store) UpdateRiderRoles(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	// Granting superadmin takes superadmin: an admin cannot promote anyone above themselves.
-	userID, _ := auth.UserID(r.Context())
-	perms, err := s.UserPermissions(r.Context(), userID)
+	current, err := s.UserRoles(r.Context(), id)
+	if err != nil {
+		zap.L().Error("UpdateRiderRoles: roles", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	roles, err := s.Roles(r.Context())
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	if !Has(perms, "*") {
-		riders, err := s.Riders(r.Context())
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
+	var changed []string
+	for _, role := range roles {
+		if slices.Contains(current, role.Name) != slices.Contains(in.Roles, role.Name) {
+			changed = append(changed, role.Permissions...)
 		}
-		for _, rider := range riders {
-			if rider.ID == id && slices.Contains(rider.Roles, SuperadminRole) != slices.Contains(in.Roles, SuperadminRole) {
-				w.WriteHeader(http.StatusForbidden)
-				return
-			}
-		}
+	}
+	if !s.allowed(w, r, changed) {
+		return
 	}
 	switch err := s.SetUserRoles(r.Context(), id, in.Roles); {
 	case errors.Is(err, ErrLastSuperadmin):
 		http.Error(w, "last-superadmin", http.StatusConflict)
 	case err != nil:
 		zap.L().Error("SetUserRoles", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// BlockedInput says whether the rider is shut out.
+type BlockedInput struct {
+	Blocked bool `json:"blocked" validate:"required"`
+}
+
+// BlockRider shuts a rider out and ends their sessions, or lets them sign in again.
+//
+//	@Id			BlockRider
+//	@Summary	Block or unblock a rider
+//	@Description	Permission admin.users.block, and every right the rider has. Blocking ends their sessions.
+//	@Tags		Admin
+//	@Security	Session
+//	@Accept		json
+//	@Param		id		path	string			true	"Rider id"
+//	@Param		blocked	body	BlockedInput	true	"Blocked or not"
+//	@Success	204
+//	@Failure	403	"Permission denied"
+//	@Failure	404	"No such rider"
+//	@Failure	409	{string}	string	"own-account or last-superadmin"
+//	@Router		/api/v1/admin/users/{id}/blocked [put]
+func (s *Store) BlockRider(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	var in BlockedInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if me, _ := auth.UserID(r.Context()); me == id {
+		http.Error(w, "own-account", http.StatusConflict)
+		return
+	}
+	perms, err := s.UserPermissions(r.Context(), id)
+	if err != nil {
+		zap.L().Error("BlockRider: permissions", zap.Error(err))
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if !s.allowed(w, r, perms) {
+		return
+	}
+	switch err := s.SetBlocked(r.Context(), id, in.Blocked); {
+	case errors.Is(err, sql.ErrNoRows):
+		w.WriteHeader(http.StatusNotFound)
+	case errors.Is(err, ErrLastSuperadmin):
+		http.Error(w, "last-superadmin", http.StatusConflict)
+	case err != nil:
+		zap.L().Error("SetBlocked", zap.Error(err))
 		w.WriteHeader(http.StatusInternalServerError)
 	default:
 		w.WriteHeader(http.StatusNoContent)

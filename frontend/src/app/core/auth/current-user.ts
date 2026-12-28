@@ -11,7 +11,7 @@ export class CurrentUser {
   private readonly api = inject(UserService);
 
   readonly user = rxResource({
-    params: () => (this.session.signedIn() ? this.session.token() : undefined),
+    params: () => this.session.signedIn() || undefined,
     stream: () => this.api.getMe(),
   });
 }

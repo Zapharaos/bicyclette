@@ -75,7 +75,7 @@ func (in RideInput) valid() bool {
 //	@Id			ListRides
 //	@Summary	List my rides
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		routeId	query	string	false	"Only rides on this route"
 //	@Success	200	{array}	Ride
@@ -84,15 +84,16 @@ func (s *Store) ListRides(w http.ResponseWriter, r *http.Request) {
 	userID, _ := auth.UserID(r.Context())
 	v := []Ride{}
 	var err error
+	// shortcut: the latest 5000 only, no paging; add a ?before= cursor if someone rides that much.
 	if q := r.URL.Query().Get("routeId"); q != "" {
 		routeID, perr := uuid.Parse(q)
 		if perr != nil {
 			writeJSON(w, v)
 			return
 		}
-		err = s.db.SelectContext(r.Context(), &v, `SELECT `+rideColumns+` FROM rides WHERE user_id = $1 AND route_id = $2 ORDER BY started_at DESC`, userID, routeID)
+		err = s.db.SelectContext(r.Context(), &v, `SELECT `+rideColumns+` FROM rides WHERE user_id = $1 AND route_id = $2 ORDER BY started_at DESC LIMIT 5000`, userID, routeID)
 	} else {
-		err = s.db.SelectContext(r.Context(), &v, `SELECT `+rideColumns+` FROM rides WHERE user_id = $1 ORDER BY started_at DESC`, userID)
+		err = s.db.SelectContext(r.Context(), &v, `SELECT `+rideColumns+` FROM rides WHERE user_id = $1 ORDER BY started_at DESC LIMIT 5000`, userID)
 	}
 	if err != nil {
 		zap.L().Error("routes.ListRides", zap.Error(err))
@@ -102,12 +103,11 @@ func (s *Store) ListRides(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-// FriendRide is a friend's ride, with who rode it.
+// FriendRide is a friend's ride, with who rode it. Their picture (up to 200 KB) is in the friends list, once.
 type FriendRide struct {
 	Ride
-	RiderID        uuid.UUID `db:"rider_id" json:"riderId" validate:"required"`
-	RiderName      string    `db:"rider_name" json:"riderName" validate:"required"`
-	RiderAvatarURL string    `db:"rider_avatar_url" json:"riderAvatarUrl" validate:"required"`
+	RiderID   uuid.UUID `db:"rider_id" json:"riderId" validate:"required"`
+	RiderName string    `db:"rider_name" json:"riderName" validate:"required"`
 }
 
 // ListFriendRides answers the friends' latest rides, newest first.
@@ -115,7 +115,7 @@ type FriendRide struct {
 //	@Id			ListFriendRides
 //	@Summary	List my friends' rides
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	FriendRide
 //	@Router		/api/v1/rides/friends [get]
@@ -130,12 +130,16 @@ func (s *Store) ListFriendRides(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
+// friendIDs lists the friends of rider $1. Read once per query, unlike are_friends(), which runs for every ride.
+const friendIDs = `(SELECT friend_id FROM friendships WHERE accepted AND user_id = $1
+	UNION ALL SELECT user_id FROM friendships WHERE accepted AND friend_id = $1)`
+
 func (s *Store) FriendRides(ctx context.Context, userID uuid.UUID) ([]FriendRide, error) {
 	v := []FriendRide{}
 	// shortcut: the latest 100 only, no paging; add a ?before= cursor if friends ride that much.
-	err := s.db.SelectContext(ctx, &v, `SELECT `+prefixed("r.", rideColumns)+`, u.id AS rider_id, u.display_name AS rider_name, u.avatar_url AS rider_avatar_url
+	err := s.db.SelectContext(ctx, &v, `SELECT `+prefixed("r.", rideColumns)+`, u.id AS rider_id, u.display_name AS rider_name
 		FROM rides r JOIN users u ON u.id = r.user_id
-		WHERE are_friends(r.user_id, $1) ORDER BY r.started_at DESC LIMIT 100`, userID)
+		WHERE r.user_id IN `+friendIDs+` ORDER BY r.started_at DESC LIMIT 100`, userID)
 	return v, err
 }
 
@@ -149,7 +153,7 @@ func prefixed(alias, columns string) string {
 //	@Id			SaveRide
 //	@Summary	Save a finished ride
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Produce	json
 //	@Param		ride	body	RideInput	true	"The ride"
@@ -182,7 +186,7 @@ func (s *Store) SaveRide(w http.ResponseWriter, r *http.Request) {
 //	@Id			DeleteRide
 //	@Summary	Delete a ride
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		id	path	string	true	"Ride id"
 //	@Success	204
 //	@Failure	404	"No such ride"

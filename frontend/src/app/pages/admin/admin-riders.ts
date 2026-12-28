@@ -1,10 +1,13 @@
 import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { rxResource } from '@angular/core/rxjs-interop';
+import { Observable } from 'rxjs';
 
 import { CurrentUser } from '@core/auth/current-user';
+import { can } from '@core/auth/permissions';
+import { ask } from '@core/ui/confirm';
 import { AdminService } from '@core/api';
-import { Rider, SUPERADMIN, explain } from './admin-api';
+import { Rider, Role, explain } from './admin-api';
 
 
 @Component({
@@ -22,7 +25,7 @@ import { Rider, SUPERADMIN, explain } from './admin-api';
           @for (rider of list; track rider.id) {
             <li class="flex flex-wrap items-start gap-x-6 gap-y-3 p-4 sm:p-5">
               <div class="min-w-48 flex-1">
-                <p class="font-semibold">{{ rider.displayName }}</p>
+                <p class="font-semibold">{{ rider.displayName }}@if (rider.blocked) {<span class="font-normal text-stop"> · Blocked</span>}</p>
                 <p class="text-sm text-ink-muted">
                   {{ rider.email ?? 'No email' }} · {{ rider.providers.join(', ') || 'no sign-in' }} · joined {{ rider.createdAt | date: 'mediumDate' }}
                 </p>
@@ -36,13 +39,16 @@ import { Rider, SUPERADMIN, explain } from './admin-api';
                       type="checkbox"
                       class="sr-only"
                       [checked]="rider.roles.includes(role.name)"
-                      [disabled]="!canEdit() || busy() === rider.id || (role.name === superadmin && !isSuperadmin())"
+                      [disabled]="!canEdit() || busy() === rider.id || !holds(role)"
                       (change)="toggle(rider, role.name, $any($event.target).checked)"
                     />
                     {{ role.name }}
                   </label>
                 }
               </fieldset>
+              @if (canBlock() && canTouch(rider)) {
+                <button type="button" class="btn-quiet disabled:opacity-60" [disabled]="busy() === rider.id" (click)="block(rider)" [attr.aria-label]="(rider.blocked ? 'Unblock ' : 'Block ') + rider.displayName">{{ rider.blocked ? 'Unblock' : 'Block' }}</button>
+              }
             </li>
           }
         </ul>
@@ -56,19 +62,38 @@ export class AdminRiders {
   private readonly api = inject(AdminService);
   private readonly me = inject(CurrentUser).user;
   readonly canEdit = input(false);
-  readonly isSuperadmin = input(false);
+  readonly canBlock = input(false);
 
-  protected readonly superadmin = SUPERADMIN;
   protected readonly riders = rxResource({ stream: () => this.api.listRiders() });
   protected readonly roles = rxResource({ stream: () => this.api.listRoles() });
   protected readonly busy = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
 
+  /** The server refuses changing rights you do not have yourself. */
+  protected holds(role: Role): boolean {
+    return role.permissions.every((p) => can(this.me.value()?.permissions, p));
+  }
+
+  protected canTouch(rider: Rider): boolean {
+    const held = (this.roles.value() ?? []).filter((r) => this.holds(r)).map((r) => r.name);
+    return rider.id !== this.me.value()?.id && rider.roles.every((name) => held.includes(name));
+  }
+
+  protected async block(rider: Rider): Promise<void> {
+    if (rider.blocked || (await ask(`Block ${rider.displayName}? They are signed out everywhere and cannot sign in again until you unblock them.`, 'Block', 'Cancel', true))) {
+      this.run(rider, this.api.blockRider(rider.id, { blocked: !rider.blocked }));
+    }
+  }
+
   protected toggle(rider: Rider, role: string, on: boolean): void {
     const roles = on ? [...rider.roles, role] : rider.roles.filter((r) => r !== role);
+    this.run(rider, this.api.updateRiderRoles(rider.id, { roles }));
+  }
+
+  private run(rider: Rider, request: Observable<unknown>): void {
     this.busy.set(rider.id);
     this.error.set(null);
-    this.api.updateRiderRoles(rider.id, { roles }).subscribe({
+    request.subscribe({
       next: () => {
         this.busy.set(null);
         this.riders.reload();

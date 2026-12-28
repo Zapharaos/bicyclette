@@ -4,8 +4,8 @@
 // Flow (backend-driven, like purch and fihub): the browser goes to
 // /auth/{provider}/login, the provider sends it back to /auth/{provider}/callback,
 // the backend finds, links or creates the user and redirects to the frontend with
-// a one-time code, which the frontend trades for the JWT at /auth/exchange, so the
-// JWT never sits in a URL. A signed-in rider can also link another provider to
+// a one-time code, which the frontend trades at /auth/exchange for a session cookie
+// holding the JWT, so the JWT never sits in a URL. A signed-in rider can also link another provider to
 // their account (POST /auth/{provider}/link).
 package auth
 
@@ -20,6 +20,7 @@ import (
 
 	"github.com/Zapharaos/bicyclette/backend/internal/users"
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/httprate"
 	"github.com/google/uuid"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
@@ -30,6 +31,8 @@ const (
 	providerStrava = "strava"
 	providerOIDC   = "oidc"
 	stateTTL       = 10 * time.Minute
+	stateCookie    = "oauth_state"
+	ticketCookie   = "oauth_ticket"
 	ticketTTL      = time.Minute
 )
 
@@ -42,9 +45,12 @@ type Auth struct {
 	sealer     *sealer
 	signingKey []byte
 	tokenTTL   time.Duration
+	ssoTTL     time.Duration // of an SSO session that cannot be checked again
 	appURL     string
 	states     *onceStore
 	tickets    *onceStore
+	// Password attempts, per account from one address and per account from everywhere.
+	addressTries, accountTries *httprate.RateLimiter
 }
 
 // New builds Auth from the auth.* settings; switches saved in the admin panel (settings) apply on top.
@@ -57,6 +63,11 @@ func New(store users.Store, settings SettingStore) (*Auth, error) {
 	if signingKey == "" {
 		return nil, errors.New("auth.jwt_signing_key is empty")
 	}
+	tokenTTL := viper.GetDuration("auth.jwt_ttl")
+	ssoTTL := viper.GetDuration("auth.oidc.session_ttl")
+	if ssoTTL <= 0 || ssoTTL > tokenTTL {
+		ssoTTL = tokenTTL
+	}
 	return &Auth{
 		users:      store,
 		store:      settings,
@@ -64,10 +75,14 @@ func New(store users.Store, settings SettingStore) (*Auth, error) {
 		oidc:       &oidcClient{},
 		sealer:     s,
 		signingKey: []byte(signingKey),
-		tokenTTL:   viper.GetDuration("auth.jwt_ttl"),
+		tokenTTL:   tokenTTL,
+		ssoTTL:     ssoTTL,
 		appURL:     strings.TrimRight(viper.GetString("app.base_url"), "/"),
 		states:     newOnceStore(),
 		tickets:    newOnceStore(),
+		// shortcut: counted in memory, so a restart forgets them; share them if several backends ever run.
+		addressTries: httprate.NewRateLimiter(10, 15*time.Minute),
+		accountTries: httprate.NewRateLimiter(100, 15*time.Minute),
 	}, nil
 }
 
@@ -87,6 +102,10 @@ type externalAccount struct {
 	emailVerified bool
 	// roles the provider gives the person (OIDC roles claim).
 	roles []string
+	// rolesSent: the provider said which, even none.
+	rolesSent bool
+	// refreshToken lets the backend ask the provider again later (OIDC with offline_access).
+	refreshToken string
 }
 
 // Login redirects the browser to the provider's sign-in page.
@@ -104,7 +123,7 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		a.toLogin(w, r, "provider-disabled")
 		return
 	}
-	target, err := a.startFlow(r.Context(), flowState{Provider: provider})
+	target, err := a.startFlow(r.Context(), w, flowState{Provider: provider})
 	if err != nil {
 		zap.L().Error("Sign-in: start", zap.String("provider", provider), zap.Error(err))
 		a.toLogin(w, r, "provider-unavailable")
@@ -118,13 +137,13 @@ type LinkResponse struct {
 }
 
 // Link starts linking a provider to the signed-in rider. It answers the provider URL
-// to open: a plain redirect could not carry the rider's JWT.
+// to open: a plain link must not be able to start this.
 //
 //	@Id			Link
 //	@Summary	Start linking a provider to the signed-in rider
 //	@Tags		User
 //	@Produce	json
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		provider	path		string	true	"strava or oidc"
 //	@Success	200			{object}	LinkResponse
 //	@Failure	404			"Provider not linkable"
@@ -141,7 +160,7 @@ func (a *Auth) Link(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID, _ := UserID(r.Context())
-	target, err := a.startFlow(r.Context(), flowState{Provider: provider, LinkUser: userID})
+	target, err := a.startFlow(r.Context(), w, flowState{Provider: provider, LinkUser: userID})
 	if err != nil {
 		zap.L().Error("Link: start", zap.String("provider", provider), zap.Error(err))
 		w.WriteHeader(http.StatusBadGateway)
@@ -150,7 +169,9 @@ func (a *Auth) Link(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, LinkResponse{URL: target})
 }
 
-func (a *Auth) startFlow(ctx context.Context, fs flowState) (string, error) {
+// startFlow answers the provider URL to open, and ties it to this browser with a cookie:
+// a URL sent to someone else must not sign them in, or link their account, for its author.
+func (a *Auth) startFlow(ctx context.Context, w http.ResponseWriter, fs flowState) (string, error) {
 	state, err := randomToken()
 	if err != nil {
 		return "", err
@@ -176,7 +197,17 @@ func (a *Auth) startFlow(ctx context.Context, fs flowState) (string, error) {
 	}
 	raw, _ := json.Marshal(fs)
 	a.states.put(state, string(raw), stateTTL)
+	a.setCookie(w, stateCookie, state, stateTTL)
 	return target, nil
+}
+
+// setCookie keeps a one-time value in this browser, so that the step it belongs to refuses every other one.
+func (a *Auth) setCookie(w http.ResponseWriter, name, value string, ttl time.Duration) {
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is on whenever the app is on https; plain http is local development
+		Name: name, Value: value, Path: "/api/v1/auth", MaxAge: int(ttl.Seconds()),
+		HttpOnly: true, Secure: strings.HasPrefix(a.appURL, "https://"),
+		SameSite: http.SameSiteLaxMode, // Lax: the provider sends the browser back from another site
+	})
 }
 
 // Callback finishes a sign-in or a link. Every failure redirects to a page that can explain it.
@@ -195,6 +226,10 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	provider := chi.URLParam(r, "provider")
 	q := r.URL.Query()
 
+	if c, err := r.Cookie(stateCookie); err != nil || c.Value != q.Get("state") {
+		a.toLogin(w, r, "expired") // started in another browser
+		return
+	}
 	raw, ok := a.states.pop(q.Get("state"))
 	var fs flowState
 	if !ok || json.Unmarshal([]byte(raw), &fs) != nil || fs.Provider != provider {
@@ -224,6 +259,9 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 			account, err = a.stravaAccount(r.Context(), current.Strava, q.Get("code"), q.Get("scope"))
 		case providerOIDC:
 			account, err = a.oidc.account(r.Context(), current.OIDC, q.Get("code"), fs)
+			if err == nil && account.refreshToken != "" && current.OIDC.offlineAccess() {
+				account.identity.RefreshToken, err = a.sealer.seal(account.refreshToken)
+			}
 		}
 	}
 	if err != nil {
@@ -259,15 +297,26 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		fail(reason, err)
 		return
 	}
-	// The provider is the source of truth for the roles it maps.
-	if managed, granted := mapRoles(account.roles, settings.OIDC); provider == providerOIDC && len(managed) > 0 && a.store != nil {
-		if err := a.store.SyncRoles(r.Context(), user.ID, managed, granted); err != nil {
-			// e.g. it would remove the last superadmin: keep the roles as they are
-			zap.L().Warn("SSO role sync", zap.String("user", user.ID.String()), zap.Error(err))
+	if user.Blocked {
+		fail("blocked", nil)
+		return
+	}
+	sso, ttl := provider == providerOIDC, a.tokenTTL
+	if sso {
+		// Signing in with the old roles would keep rights the provider took away.
+		if err := a.syncRoles(r.Context(), user.ID, account, settings.OIDC); errors.Is(err, reasonError("roles-missing")) {
+			fail("roles-missing", err)
+			return
+		} else if err != nil {
+			fail("failed", err)
+			return
+		}
+		if account.identity.RefreshToken == nil {
+			ttl = a.ssoTTL
 		}
 	}
 
-	jwtToken, err := a.issueToken(user.ID)
+	jwtToken, err := a.issueToken(user.ID, ttl, sso)
 	if err != nil {
 		fail("failed", err)
 		return
@@ -278,6 +327,7 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.tickets.put(ticket, jwtToken, ticketTTL)
+	a.setCookie(w, ticketCookie, ticket, ticketTTL)
 	http.Redirect(w, r, a.appURL+"/auth/callback?code="+url.QueryEscape(ticket), http.StatusFound)
 }
 
@@ -290,6 +340,7 @@ func (a *Auth) resolve(ctx context.Context, settings Settings, acc externalAccou
 		return users.User{}, "failed", err
 	}
 	if found {
+		acc.copyPicture(ctx, user.AvatarURL)
 		acc.profile.ID, acc.identity.UserID = user.ID, user.ID
 		return user, "", a.users.RecordLogin(ctx, acc.profile, acc.identity)
 	}
@@ -304,6 +355,7 @@ func (a *Auth) resolve(ctx context.Context, settings Settings, acc externalAccou
 			if err := a.users.Link(ctx, acc.identity); err != nil {
 				return users.User{}, "failed", err
 			}
+			acc.copyPicture(ctx, user.AvatarURL)
 			acc.profile.ID = user.ID
 			return user, "", a.users.RecordLogin(ctx, acc.profile, acc.identity)
 		}
@@ -315,12 +367,22 @@ func (a *Auth) resolve(ctx context.Context, settings Settings, acc externalAccou
 	if !acc.emailVerified {
 		acc.profile.Email = nil // never store an address nobody vouched for: it could later claim someone's account
 	}
+	acc.copyPicture(ctx, "")
 	user, err = a.users.Create(ctx, acc.profile, acc.identity)
 	if err != nil {
 		return users.User{}, "failed", err
 	}
 	zap.L().Info("New rider signed up", zap.String("user", user.ID.String()), zap.String("provider", acc.identity.Provider))
 	return user, "", nil
+}
+
+// copyPicture replaces the link to the provider's picture with a copy, when the rider has none yet.
+func (acc *externalAccount) copyPicture(ctx context.Context, current string) {
+	link := acc.profile.AvatarURL
+	acc.profile.AvatarURL = ""
+	if current == "" {
+		acc.profile.AvatarURL = fetchPicture(ctx, link)
+	}
 }
 
 // link attaches the external account to the signed-in rider.
@@ -353,21 +415,16 @@ type ExchangeRequest struct {
 	Code string `json:"code" validate:"required"`
 }
 
-type ExchangeResponse struct {
-	Token string `json:"token" validate:"required"`
-}
-
-// Exchange trades the one-time code from the callback redirect for the JWT.
+// Exchange trades the one-time code from the callback redirect for the session cookie.
 //
 //	@Id			Exchange
 //	@Summary	Trade the one-time code for a session
 //	@Tags		Auth
 //	@Accept		json
-//	@Produce	json
 //	@Param		request	body		ExchangeRequest	true	"One-time code"
-//	@Success	200		{object}	ExchangeResponse
+//	@Success	204		"Signed in: the session is in a cookie"
 //	@Failure	400		"No code"
-//	@Failure	401		"Unknown, used or expired code"
+//	@Failure	401		"Unknown, used or expired code, or one made for another browser"
 //	@Router		/api/v1/auth/exchange [post]
 func (a *Auth) Exchange(w http.ResponseWriter, r *http.Request) {
 	var req ExchangeRequest
@@ -375,12 +432,22 @@ func (a *Auth) Exchange(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	if c, err := r.Cookie(ticketCookie); err != nil || c.Value != req.Code {
+		w.WriteHeader(http.StatusUnauthorized) // a link from someone else, to sign this browser in as them
+		return
+	}
 	token, ok := a.tickets.pop(req.Code)
 	if !ok {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	writeJSON(w, ExchangeResponse{Token: token})
+	s, err := a.parseToken(token)
+	if err != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	a.startSession(w, token, time.Until(s.expiresAt))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // Unlink removes a provider from the signed-in rider, as long as another way to sign in remains.
@@ -388,7 +455,7 @@ func (a *Auth) Exchange(w http.ResponseWriter, r *http.Request) {
 //	@Id			Unlink
 //	@Summary	Unlink a provider
 //	@Tags		User
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		provider	path	string	true	"strava or oidc"
 //	@Success	204
 //	@Failure	404	"Not linked"

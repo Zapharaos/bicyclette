@@ -1,9 +1,9 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 
-import { RidesService } from '@core/api';
+import { FriendsService, RidesService } from '@core/api';
 import { Avatar } from '../friends/avatar';
 import { hoursMinutes, km } from '../routes/route-data';
 
@@ -28,7 +28,7 @@ import { hoursMinutes, km } from '../routes/route-data';
         <ul class="divide-y divide-line rounded-2xl border border-line bg-surface">
           @for (r of list; track r.id) {
             <li class="flex items-center gap-3 px-4 py-3">
-              <app-avatar [url]="r.riderAvatarUrl" [name]="r.riderName" />
+              <app-avatar [url]="avatars().get(r.riderId) ?? ''" [name]="r.riderName" />
               <div class="min-w-0 flex-1">
                 <p class="truncate">
                   <span class="font-semibold">{{ r.riderName }}</span> rode
@@ -53,7 +53,11 @@ import { hoursMinutes, km } from '../routes/route-data';
 })
 export class FriendRides {
   private readonly api = inject(RidesService);
+  private readonly friendsApi = inject(FriendsService);
   protected readonly rides = rxResource({ stream: () => this.api.listFriendRides() });
+  /** Pictures can be 200 KB each: the friends list has each once, the rides do not repeat them. */
+  private readonly friends = rxResource({ stream: () => this.friendsApi.listFriends() });
+  protected readonly avatars = computed(() => new Map((this.friends.hasValue() ? this.friends.value() : []).map((f) => [f.id, f.avatarUrl])));
   protected readonly km = km;
   protected readonly hoursMinutes = hoursMinutes;
 }

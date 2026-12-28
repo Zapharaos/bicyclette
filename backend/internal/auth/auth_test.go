@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,10 +33,37 @@ type memStore struct {
 	identities map[string]users.Identity
 	revoked    map[uuid.UUID]bool
 	passwords  map[uuid.UUID][]byte
+	cutoffs    map[uuid.UUID]cutoff
+	ssoEnded   map[uuid.UUID]time.Time
+}
+
+func (m *memStore) DueForRecheck(context.Context, uuid.UUID, time.Duration) (users.Identity, bool, error) {
+	return users.Identity{}, false, nil // the tests call recheckNow themselves
+}
+
+func (m *memStore) ReplaceRefreshToken(_ context.Context, id users.Identity, refreshToken []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id.RefreshToken = refreshToken
+	m.identities[id.Provider+"/"+id.Subject] = id
+	return nil
+}
+
+func (m *memStore) EndSSOSessions(_ context.Context, id users.Identity, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ssoEnded[id.UserID] = at
+	return nil
+}
+
+// cutoff refuses the JWTs issued before at, except keep.
+type cutoff struct {
+	keep uuid.UUID
+	at   time.Time
 }
 
 func newMemStore() *memStore {
-	return &memStore{users: map[uuid.UUID]users.User{}, identities: map[string]users.Identity{}, revoked: map[uuid.UUID]bool{}, passwords: map[uuid.UUID][]byte{}}
+	return &memStore{users: map[uuid.UUID]users.User{}, identities: map[string]users.Identity{}, revoked: map[uuid.UUID]bool{}, passwords: map[uuid.UUID][]byte{}, cutoffs: map[uuid.UUID]cutoff{}, ssoEnded: map[uuid.UUID]time.Time{}}
 }
 
 func (m *memStore) RevokeToken(_ context.Context, jti uuid.UUID, _ time.Time) error {
@@ -45,10 +73,11 @@ func (m *memStore) RevokeToken(_ context.Context, jti uuid.UUID, _ time.Time) er
 	return nil
 }
 
-func (m *memStore) IsTokenRevoked(_ context.Context, jti uuid.UUID) (bool, error) {
+func (m *memStore) IsTokenRevoked(_ context.Context, userID, jti uuid.UUID, issuedAt time.Time, sso bool) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.revoked[jti], nil
+	c := m.cutoffs[userID]
+	return m.revoked[jti] || sso && m.ssoEnded[userID].After(issuedAt) || c.at.After(issuedAt) && c.keep != jti, nil
 }
 
 func (m *memStore) Get(_ context.Context, id uuid.UUID) (users.User, bool, error) {
@@ -133,7 +162,7 @@ func (m *memStore) Identities(_ context.Context, userID uuid.UUID) ([]users.Iden
 func (m *memStore) RecordLogin(_ context.Context, u users.User, id users.Identity) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if id.AccessToken != nil {
+	if id.RefreshToken != nil {
 		m.identities[id.Provider+"/"+id.Subject] = id
 	}
 	return nil
@@ -165,10 +194,11 @@ func (m *memStore) UpdateProfile(_ context.Context, id uuid.UUID, p users.Profil
 	return u, nil
 }
 
-func (m *memStore) SetPassword(_ context.Context, id uuid.UUID, hash []byte) error {
+func (m *memStore) SetPassword(_ context.Context, id uuid.UUID, hash []byte, keep uuid.UUID, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.passwords[id] = hash
+	m.cutoffs[id] = cutoff{keep, at}
 	return nil
 }
 
@@ -194,8 +224,13 @@ func fakeStrava(t *testing.T) *httptest.Server {
 // fakeOIDC is an OpenID Connect provider. The authorization code is the nonce, so the
 // test drives both; the ID token carries the claims of the person signing in.
 type fakeOIDC struct {
-	srv    *httptest.Server
-	claims map[string]any
+	refreshes int  // the only refresh token that works is "refresh-<refreshes>"
+	withdrawn bool // the provider refuses to refresh
+	srv       *httptest.Server
+	claims    map[string]any
+	issuer    string // announced by discovery
+	// userinfo answers the userinfo endpoint; nil: the endpoint is down.
+	userinfo map[string]any
 }
 
 func newFakeOIDC(t *testing.T) *fakeOIDC {
@@ -211,10 +246,19 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 	f := &fakeOIDC{claims: map[string]any{"sub": "ldap-ana", "email": "ana@example.test", "email_verified": true, "name": "Ana"}}
 	mux := http.NewServeMux()
 	f.srv = httptest.NewServer(mux)
+	f.issuer = f.srv.URL
 	t.Cleanup(f.srv.Close)
+	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, _ *http.Request) {
+		if f.userinfo == nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(f.userinfo)
+	})
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"issuer": f.srv.URL, "authorization_endpoint": f.srv.URL + "/authorize", "token_endpoint": f.srv.URL + "/token",
+			"issuer": f.issuer, "userinfo_endpoint": f.srv.URL + "/userinfo", "authorization_endpoint": f.srv.URL + "/authorize", "token_endpoint": f.srv.URL + "/token",
 			"jwks_uri": f.srv.URL + "/jwks", "id_token_signing_alg_values_supported": []string{"RS256"},
 		})
 	})
@@ -223,11 +267,19 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		if r.Form.Get("code_verifier") == "" {
+		if r.Form.Get("grant_type") == "refresh_token" {
+			if r.Form.Get("refresh_token") != fmt.Sprint("refresh-", f.refreshes) || f.withdrawn {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+				return
+			}
+			f.refreshes++ // each refresh token works once
+		} else if r.Form.Get("code_verifier") == "" {
 			w.WriteHeader(http.StatusBadRequest) // PKCE is required
 			return
 		}
-		claims := map[string]any{"iss": f.srv.URL, "aud": "bicyclette", "exp": time.Now().Add(time.Hour).Unix(),
+		claims := map[string]any{"iss": f.issuer, "aud": "bicyclette", "exp": time.Now().Add(time.Hour).Unix(),
 			"iat": time.Now().Unix(), "nonce": r.Form.Get("code")}
 		for k, v := range f.claims {
 			claims[k] = v
@@ -236,7 +288,7 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 		jws, _ := signer.Sign(payload)
 		idToken, _ := jws.CompactSerialize()
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"token_type": "Bearer", "access_token": "oidc-access", "id_token": idToken, "expires_in": 3600})
+		_ = json.NewEncoder(w).Encode(map[string]any{"token_type": "Bearer", "access_token": "oidc-access", "id_token": idToken, "expires_in": 3600, "refresh_token": fmt.Sprint("refresh-", f.refreshes)})
 	})
 	return f
 }
@@ -246,6 +298,7 @@ type testEnv struct {
 	store  *memStore
 	oidc   *fakeOIDC
 	router http.Handler
+	cookie *http.Cookie // the browser: the last flow started
 }
 
 func newTestAuth(t *testing.T, override map[string]any) *testEnv {
@@ -303,10 +356,16 @@ func newTestAuth(t *testing.T, override map[string]any) *testEnv {
 func (e *testEnv) do(method, path, token string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, nil)
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+	}
+	if e.cookie != nil {
+		req.AddCookie(e.cookie)
 	}
 	rec := httptest.NewRecorder()
 	e.router.ServeHTTP(rec, req)
+	for _, c := range rec.Result().Cookies() {
+		e.cookie = c
+	}
 	return rec
 }
 
@@ -336,23 +395,43 @@ func (e *testEnv) signIn(t *testing.T, provider, code string) *url.URL {
 	return e.finish(t, provider, target, code)
 }
 
+// exchange trades the code of the callback redirect, from a browser holding cookie (nil for none).
+func (e *testEnv) exchange(loc *url.URL, cookie *http.Cookie) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", "/api/v1/auth/exchange", strings.NewReader(`{"code":"`+loc.Query().Get("code")+`"}`))
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	e.a.Exchange(rec, req)
+	return rec
+}
+
 // token trades the callback's one-time code for the JWT.
 func (e *testEnv) token(t *testing.T, loc *url.URL) (string, session) {
 	t.Helper()
 	if loc.Path != "/auth/callback" {
 		t.Fatalf("redirected to %s", loc)
 	}
-	rec := httptest.NewRecorder()
-	e.a.Exchange(rec, httptest.NewRequest("POST", "/api/v1/auth/exchange", strings.NewReader(`{"code":"`+loc.Query().Get("code")+`"}`)))
-	var resp ExchangeResponse
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil || resp.Token == "" {
-		t.Fatalf("exchange: %d %v", rec.Code, err)
+	rec := e.exchange(loc, e.cookie)
+	token := sessionOf(rec)
+	if rec.Code != http.StatusNoContent || token == "" {
+		t.Fatalf("exchange: %d", rec.Code)
 	}
-	sess, err := e.a.parseToken(resp.Token)
+	sess, err := e.a.parseToken(token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return resp.Token, sess
+	return token, sess
+}
+
+// sessionOf reads the JWT of the session cookie, "" without one the page's scripts cannot read.
+func sessionOf(rec *httptest.ResponseRecorder) string {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == sessionCookie && c.HttpOnly && c.SameSite == http.SameSiteStrictMode && c.Path == "/api" {
+			return c.Value
+		}
+	}
+	return ""
 }
 
 func TestStravaSignInCreatesUserAndHandsOffToken(t *testing.T) {
@@ -362,8 +441,7 @@ func TestStravaSignInCreatesUserAndHandsOffToken(t *testing.T) {
 	_, sess := e.token(t, loc)
 
 	// The one-time code gives the JWT once.
-	rec := httptest.NewRecorder()
-	e.a.Exchange(rec, httptest.NewRequest("POST", "/", strings.NewReader(`{"code":"`+loc.Query().Get("code")+`"}`)))
+	rec := e.exchange(loc, e.cookie)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("second exchange = %d, want 401", rec.Code)
 	}
@@ -505,11 +583,98 @@ func TestOIDCAllowedRoles(t *testing.T) {
 	e.token(t, e.signIn(t, providerOIDC, ""))
 }
 
+// The roles are unknown, not empty: the sign-in fails and the managed roles stay.
+func TestOIDCUserInfoDownKeepsTheRoles(t *testing.T) {
+	e := newTestAuth(t, map[string]any{"auth.oidc.roles_claim": "groups", "auth.oidc.admin_roles": []string{"ops"}})
+	store := memSettings{}
+	e.a.store = store
+
+	e.oidc.userinfo = map[string]any{"sub": "ldap-ana", "groups": []any{"ops"}}
+	_, sess := e.token(t, e.signIn(t, providerOIDC, ""))
+	key := "roles:" + sess.userID.String()
+	if store[key] != "superadmin=superadmin" {
+		t.Fatalf("roles from userinfo = %q", store[key])
+	}
+
+	for name, answer := range map[string]map[string]any{"down": nil, "another user": {"sub": "ldap-bob", "groups": []any{}}} {
+		e.oidc.userinfo = answer
+		if loc := e.signIn(t, providerOIDC, ""); loc.Query().Get("error") != "failed" {
+			t.Fatalf("userinfo %s: redirected to %s", name, loc)
+		}
+		if store[key] != "superadmin=superadmin" {
+			t.Fatalf("userinfo %s: roles = %q", name, store[key])
+		}
+	}
+
+	// Roles in the ID token: userinfo is not needed.
+	e.oidc.userinfo = nil
+	e.oidc.claims["groups"] = []any{"staff"}
+	e.token(t, e.signIn(t, providerOIDC, ""))
+	if store[key] != "superadmin=" {
+		t.Fatalf("roles from the ID token = %q", store[key])
+	}
+}
+
+// Old roles must not survive a failed sync, except the last superadmin's.
+func TestOIDCRoleSyncFailure(t *testing.T) {
+	e := newTestAuth(t, map[string]any{"auth.oidc.roles_claim": "groups", "auth.oidc.admin_roles": []string{"ops"}})
+	e.oidc.claims["groups"] = []any{"ops"}
+	store := memSettings{"sync": "down"}
+	e.a.store = store
+	if loc := e.signIn(t, providerOIDC, ""); loc.Query().Get("error") != "failed" {
+		t.Fatalf("sync down: redirected to %s", loc)
+	}
+	store["sync"] = "last"
+	e.token(t, e.signIn(t, providerOIDC, ""))
+}
+
+func TestOIDCUserInfoCannotVerifyAnotherEmail(t *testing.T) {
+	e := newTestAuth(t, nil)
+	email := "ana@example.test"
+	existing, _ := e.store.Create(context.Background(), users.User{DisplayName: "Ana", Email: &email}, users.Identity{Provider: "strava", Subject: "42"})
+
+	delete(e.oidc.claims, "email_verified")
+	e.oidc.userinfo = map[string]any{"sub": "ldap-ana", "email": "other@example.test", "email_verified": true}
+	if _, sess := e.token(t, e.signIn(t, providerOIDC, "")); sess.userID == existing.ID {
+		t.Fatal("email_verified of another address took over an account")
+	}
+}
+
+func TestOIDCKeepsTheIssuerSlash(t *testing.T) {
+	e := newTestAuth(t, nil)
+	e.oidc.issuer = e.oidc.srv.URL + "/"
+
+	viper.Set("auth.oidc.issuer_url", e.oidc.issuer)
+	e.a.settings = SettingsFromConfig()
+	e.token(t, e.signIn(t, providerOIDC, ""))
+
+	e.a.store = memSettings{}
+	rec := httptest.NewRecorder()
+	e.a.SetSSO(rec, httptest.NewRequest("PUT", "/", strings.NewReader(fmt.Sprintf(`{"enabled":true,"issuerUrl":" %s ",
+		"clientId":"bicyclette","redirectUrl":"http://app.test/api/v1/auth/oidc/callback"}`, e.oidc.issuer))))
+	var got SSOSettings
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil || got.IssuerURL != e.oidc.issuer {
+		t.Fatalf("saved issuer = %q, %v", got.IssuerURL, err)
+	}
+	e.token(t, e.signIn(t, providerOIDC, ""))
+}
+
+func first(roles []string, _ bool) []string { return roles }
+
 func TestClaimRoles(t *testing.T) {
 	claims := map[string]any{"groups": "a, b", "x.y": []any{"c"}, "realm_access": map[string]any{"roles": []any{"d", 1}}}
 	for path, want := range map[string]string{"groups": "a,b", `x\.y`: "c", "realm_access.roles": "d", "missing": "", "": ""} {
-		if got := strings.Join(claimRoles(claims, path), ","); got != want {
+		if got := strings.Join(first(claimRoles(claims, path)), ","); got != want {
 			t.Errorf("claimRoles(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestClaimRolesTellsNoneFromNotSent(t *testing.T) {
+	claims := map[string]any{"empty": []any{}, "null": nil, "text": "", "number": 3}
+	for path, want := range map[string]bool{"empty": true, "null": true, "text": true, "number": false, "missing": false, "empty.deeper": false} {
+		if _, sent := claimRoles(claims, path); sent != want {
+			t.Errorf("claimRoles(%q): sent = %v, want %v", path, sent, want)
 		}
 	}
 }
@@ -562,6 +727,94 @@ func TestLinkAndUnlinkStrava(t *testing.T) {
 	}
 }
 
+// A provider URL works only in the browser that asked for it: sent to someone else, it must
+// not link their account to its author, nor sign them in as its author.
+func TestFlowIsBoundToTheBrowser(t *testing.T) {
+	e := newTestAuth(t, nil)
+	token, _ := e.token(t, e.signIn(t, providerOIDC, ""))
+	var resp LinkResponse
+	_ = json.NewDecoder(e.do("POST", "/auth/strava/link", token).Body).Decode(&resp)
+	if c := e.cookie; !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/api/v1/auth" {
+		t.Fatalf("cookie = %+v", c)
+	}
+	mine := e.cookie
+
+	for name, cookie := range map[string]*http.Cookie{"no flow": nil, "own flow": {Name: stateCookie, Value: "other"}} {
+		e.cookie = cookie
+		if loc := e.finish(t, providerStrava, resp.URL, "good-code"); loc.Query().Get("error") != "expired" {
+			t.Fatalf("%s: redirected to %s", name, loc)
+		}
+		if _, ok := e.store.identities["strava/42"]; ok {
+			t.Fatalf("%s: victim's Strava linked", name)
+		}
+	}
+	e.cookie = mine
+	if loc := e.finish(t, providerStrava, resp.URL, "good-code"); loc.Query().Get("linked") != "strava" {
+		t.Fatalf("own browser: redirected to %s", loc)
+	}
+}
+
+// The last step too: someone's one-time code, sent as a link, must not sign another browser in as them.
+func TestCodeIsBoundToTheBrowser(t *testing.T) {
+	e := newTestAuth(t, nil)
+	loc := e.signIn(t, providerOIDC, "")
+	for name, cookie := range map[string]*http.Cookie{"no cookie": nil, "own sign-in": {Name: ticketCookie, Value: "other"}} {
+		if rec := e.exchange(loc, cookie); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: exchange = %d, want 401", name, rec.Code)
+		}
+	}
+	e.token(t, loc) // the refused attempts did not use it up
+}
+
+// A provider that accepts the connection and never answers fails the sign-in, and does not hold up the next one.
+func TestSilentProviderTimesOut(t *testing.T) {
+	old := providerClient
+	t.Cleanup(func() { providerClient = old })
+	providerClient = &http.Client{Timeout: 200 * time.Millisecond}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	c, done := &oidcClient{}, make(chan error, 5)
+	for range 5 {
+		go func() {
+			_, err := c.authURL(context.Background(), OIDCSettings{Enabled: true, IssuerURL: "http://" + l.Addr().String(), ClientID: "x", RedirectURL: "x"}, "s", "n", "v")
+			done <- err
+		}()
+	}
+	deadline := time.After(5 * time.Second)
+	for range 5 {
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("no error from a silent provider")
+			}
+		case <-deadline:
+			t.Fatal("still waiting for a silent provider")
+		}
+	}
+}
+
+func TestBlockedRiderCannotSignIn(t *testing.T) {
+	e := newTestAuth(t, nil)
+	_, sess := e.token(t, e.signIn(t, providerOIDC, ""))
+	name := "ana"
+	u := e.store.users[sess.userID]
+	u.Blocked, u.Username = true, &name
+	e.store.users[u.ID] = u
+	e.store.passwords[u.ID], _ = bcrypt.GenerateFromPassword([]byte("right-password"), bcrypt.MinCost)
+
+	if loc := e.signIn(t, providerOIDC, ""); loc.Query().Get("error") != "blocked" {
+		t.Fatalf("SSO: redirected to %s", loc)
+	}
+	for password, want := range map[string]int{"right-password": http.StatusForbidden, "wrong": http.StatusUnauthorized} {
+		if rec := call(http.HandlerFunc(e.a.PasswordLogin), "POST", "/", "", `{"username":"ana","password":"`+password+`"}`); rec.Code != want {
+			t.Fatalf("password %s = %d, want %d", password, rec.Code, want)
+		}
+	}
+}
+
 func TestLinkNeedsSignIn(t *testing.T) {
 	e := newTestAuth(t, nil)
 	if rec := e.do("POST", "/auth/strava/link", ""); rec.Code != http.StatusUnauthorized {
@@ -602,7 +855,7 @@ func TestMiddleware(t *testing.T) {
 	e := newTestAuth(t, nil)
 	a := e.a
 	userID := uuid.New()
-	valid, _ := a.issueToken(userID)
+	valid, _ := a.issueToken(userID, time.Hour, false)
 	none, _ := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.RegisteredClaims{
 		ID: uuid.NewString(), Subject: userID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 	}).SignedString(jwt.UnsafeAllowNoneSignatureType)
@@ -616,19 +869,18 @@ func TestMiddleware(t *testing.T) {
 		}
 	}))
 	for name, tc := range map[string]struct {
-		header string
+		cookie string
 		want   int
 	}{
-		"valid":      {"Bearer " + valid, http.StatusOK},
-		"missing":    {"", http.StatusUnauthorized},
-		"alg none":   {"Bearer " + none, http.StatusUnauthorized},
-		"expired":    {"Bearer " + expired, http.StatusUnauthorized},
-		"not bearer": {valid, http.StatusUnauthorized},
+		"valid":    {valid, http.StatusOK},
+		"missing":  {"", http.StatusUnauthorized},
+		"alg none": {none, http.StatusUnauthorized},
+		"expired":  {expired, http.StatusUnauthorized},
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/api/v1/user/me", nil)
-			if tc.header != "" {
-				req.Header.Set("Authorization", tc.header)
+			if tc.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: sessionCookie, Value: tc.cookie})
 			}
 			rec := httptest.NewRecorder()
 			protected.ServeHTTP(rec, req)
@@ -642,12 +894,12 @@ func TestMiddleware(t *testing.T) {
 func TestSignOutRevokesTheToken(t *testing.T) {
 	e := newTestAuth(t, nil)
 	a := e.a
-	token, _ := a.issueToken(uuid.New())
-	other, _ := a.issueToken(uuid.New())
+	token, _ := a.issueToken(uuid.New(), time.Hour, false)
+	other, _ := a.issueToken(uuid.New(), time.Hour, false)
 
 	call := func(h http.Handler, method, path, tok string) int {
 		req := httptest.NewRequest(method, path, nil)
-		req.Header.Set("Authorization", "Bearer "+tok)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: tok})
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		return rec.Code
@@ -680,8 +932,21 @@ func (m memSettings) SetSetting(_ context.Context, key, value string) error {
 
 // SyncRoles records the granted roles under "roles:<user id>".
 func (m memSettings) SyncRoles(_ context.Context, userID uuid.UUID, managed, granted []string) error {
+	switch m["sync"] {
+	case "down":
+		return errors.New("database down")
+	case "last":
+		return ErrLastSuperadmin
+	}
+	if granted != nil {
+		m["held"] = "yes"
+	}
 	m["roles:"+userID.String()] = strings.Join(managed, ",") + "=" + strings.Join(granted, ",")
 	return nil
+}
+
+func (m memSettings) LosesRoles(context.Context, uuid.UUID, []string) (bool, error) {
+	return m["held"] != "", nil
 }
 
 func TestAdminSwitches(t *testing.T) {
@@ -756,7 +1021,7 @@ func passwordEnv(t *testing.T) (*Auth, http.Handler) {
 func call(h http.Handler, method, path, token, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -774,26 +1039,34 @@ func TestPasswordSignInAndChange(t *testing.T) {
 	}
 
 	rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"ADMIN","password":"admin"}`)
-	var login ExchangeResponse
-	if err := json.NewDecoder(rec.Body).Decode(&login); err != nil || login.Token == "" {
-		t.Fatalf("login = %d %v", rec.Code, err)
+	login := sessionOf(rec)
+	if login == "" || rec.Body.Len() != 0 {
+		t.Fatalf("login = %d %q", rec.Code, rec.Body)
 	}
 
-	for _, body := range []string{
-		`{"current":"wrong","new":"a-long-enough-password"}`, // wrong current password
-		`{"current":"admin","new":"short"}`,                  // too short
+	for body, want := range map[string]int{
+		`{"current":"wrong","new":"a-long-enough-password"}`: http.StatusForbidden, // not 401: it would sign the rider out
+		`{"current":"admin","new":"short"}`:                  http.StatusBadRequest,
 	} {
-		if rec := call(h, "PUT", "/api/v1/user/password", login.Token, body); rec.Code < 400 {
-			t.Fatalf("%s accepted", body)
+		if rec := call(h, "PUT", "/api/v1/user/password", login, body); rec.Code != want {
+			t.Fatalf("%s = %d, want %d", body, rec.Code, want)
 		}
 	}
-	if rec := call(h, "PUT", "/api/v1/user/password", login.Token, `{"current":"admin","new":"a-long-enough-password"}`); rec.Code != http.StatusNoContent {
+	other := sessionOf(call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"admin"}`))
+	if rec := call(h, "PUT", "/api/v1/user/password", login, `{"current":"admin","new":"a-long-enough-password"}`); rec.Code != http.StatusNoContent {
 		t.Fatalf("change = %d", rec.Code)
+	}
+	// The other session is signed out, the one that changed the password stays (it gets a 403, not a 401).
+	if rec := call(h, "PUT", "/api/v1/user/password", other, `{"current":"wrong"}`); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("other session = %d, want 401", rec.Code)
+	}
+	if rec := call(h, "PUT", "/api/v1/user/password", login, `{"current":"wrong"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("this session = %d, want 403", rec.Code)
 	}
 	if rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"admin"}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("old password = %d", rec.Code)
 	}
-	if rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"a-long-enough-password"}`); rec.Code != http.StatusOK {
+	if rec := call(h, "POST", "/api/v1/auth/password/login", "", `{"username":"admin","password":"a-long-enough-password"}`); rec.Code != http.StatusNoContent {
 		t.Fatalf("new password = %d", rec.Code)
 	}
 }

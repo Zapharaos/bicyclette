@@ -63,7 +63,7 @@ func unix(t float64) time.Time { return time.Unix(int64(t), 0).UTC() }
 //	@Id			ListRideSteps
 //	@Summary	The steps of a ride
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id	path	string	true	"Ride id"
 //	@Success	200	{array}	Step
@@ -94,7 +94,7 @@ func (s *Store) ListSteps(w http.ResponseWriter, r *http.Request) {
 //	@Id			MergeRideSteps
 //	@Summary	Merge a step with the next one
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id	path	string	true	"Ride id"
 //	@Param		n	path	int		true	"The step that takes in the next one"

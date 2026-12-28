@@ -4,10 +4,12 @@
 #        ./deploy.sh restore <dump-file>       restores a database dump (after a bad migration)
 # Every deployment first dumps the database into ./backups and records the tags it replaced.
 set -eu
+umask 077 # the dumps hold accounts, password hashes and tokens
 cd "$(dirname "$0")"
 
 KEEP_BACKUPS=${KEEP_BACKUPS:-20}
 mkdir -p backups
+chmod 700 backups
 
 get() { sed -n "s/^$1=//p" .env | tail -n1; }
 # set_tag NAME VALUE: writes NAME=VALUE in .env, removes the line when VALUE is empty
@@ -19,7 +21,9 @@ set_tag() {
 dump() {
   file="backups/bicyclette-$(date +%Y%m%d-%H%M%S)-$(get BICYCLETTE_TAG).sql.gz"
   echo "==> Dump of the database to $file"
-  docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' | gzip > "$file.tmp"
+  # pg_dump compresses by itself: behind a pipe to gzip, its failure would go unseen
+  docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists -Z 6' > "$file.tmp" ||
+    { rm -f "$file.tmp"; echo "The dump failed: nothing was deployed" >&2; exit 1; }
   mv "$file.tmp" "$file"
   ls -1t backups/*.sql.gz | tail -n +"$((KEEP_BACKUPS + 1))" | xargs -r rm --
 }
@@ -44,9 +48,10 @@ case "${1:-}" in
     ;;
   restore)
     file=${2:?dump file}
+    gunzip -t "$file" # a cut dump must not replace the database
     echo "==> Stop the app and restore $file"
     docker compose stop frontend backend
-    gunzip -c "$file" | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+    gunzip -c "$file" | docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
     docker compose up -d --wait --wait-timeout 180
     ;;
   ""|-h|--help)

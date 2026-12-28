@@ -41,11 +41,11 @@ const sameRoadRides = `FROM rides r
 	JOIN routes rr ON rr.id = r.route_id
 	JOIN routes me ON me.id = $2 AND (me.user_id = $1 OR are_friends(me.user_id, $1))
 	WHERE COALESCE(rr.source_route_id, rr.id) = COALESCE(me.source_route_id, me.id)
-	  AND (r.user_id = $1 OR are_friends(r.user_id, $1)) AND r.parts > 0`
+	  AND (r.user_id = $1 OR r.user_id IN ` + friendIDs + `) AND r.parts > 0`
 
 func (s *Store) Ghosts(ctx context.Context, userID, routeID uuid.UUID) ([]FriendRide, error) {
 	v := []FriendRide{}
-	err := s.db.SelectContext(ctx, &v, `SELECT `+prefixed("r.", rideColumns)+`, u.id AS rider_id, u.display_name AS rider_name, u.avatar_url AS rider_avatar_url
+	err := s.db.SelectContext(ctx, &v, `SELECT `+prefixed("r.", rideColumns)+`, u.id AS rider_id, u.display_name AS rider_name
 		`+sameRoadRides+` ORDER BY r.completed DESC, r.duration_s LIMIT 20`, userID, routeID)
 	return v, err
 }
@@ -56,7 +56,7 @@ func (s *Store) Ghost(ctx context.Context, userID, rideID uuid.UUID) (Ghost, err
 		FriendRide
 		Samples Samples `db:"samples"`
 	}
-	err := s.db.GetContext(ctx, &row, `SELECT `+prefixed("r.", rideColumns)+`, r.samples, u.id AS rider_id, u.display_name AS rider_name, u.avatar_url AS rider_avatar_url
+	err := s.db.GetContext(ctx, &row, `SELECT `+prefixed("r.", rideColumns)+`, r.samples, u.id AS rider_id, u.display_name AS rider_name
 		FROM rides r JOIN users u ON u.id = r.user_id
 		WHERE r.id = $2 AND (r.user_id = $1 OR are_friends(r.user_id, $1))`, userID, rideID)
 	return Ghost{FriendRide: row.FriendRide, Track: ghostTrack(row.Samples)}, err
@@ -67,7 +67,7 @@ func (s *Store) Ghost(ctx context.Context, userID, rideID uuid.UUID) (Ghost, err
 //	@Id			ListGhosts
 //	@Summary	List rides to race as a ghost on a route
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id	path	string	true	"Route id"
 //	@Success	200	{array}	FriendRide
@@ -93,7 +93,7 @@ func (s *Store) ListGhosts(w http.ResponseWriter, r *http.Request) {
 //	@Id			GetGhost
 //	@Summary	Get a ride as a ghost
 //	@Tags		Rides
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Param		id	path	string	true	"Ride id"
 //	@Success	200	{object}	Ghost

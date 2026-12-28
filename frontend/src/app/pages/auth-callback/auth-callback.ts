@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { AuthService } from '@core/api';
 import { Session } from '@core/auth/session';
 
-/** Lands here from the backend with a one-time ?code=, trades it for the JWT, then opens the app. */
+/** Lands here from the backend with a one-time ?code=, trades it for the session cookie, then opens the app. */
 @Component({
   selector: 'app-auth-callback',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -24,8 +24,8 @@ export class AuthCallback implements OnInit {
       return;
     }
     this.api.exchange({ code }).subscribe({
-      next: ({ token }) => {
-        this.session.start(token);
+      next: () => {
+        this.session.start();
         void this.router.navigate(['/ride'], { replaceUrl: true });
       },
       error: () => void this.router.navigate(['/login'], { queryParams: { error: 'expired' }, replaceUrl: true }),

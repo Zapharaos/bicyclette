@@ -1,8 +1,10 @@
 package router
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/Zapharaos/bicyclette/backend/internal/admin"
@@ -24,7 +26,8 @@ type Router struct {
 	Router *chi.Mux
 }
 
-func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, fr *friends.Store, gr *grouprides.Store) *Router {
+// New builds the API. ping reports whether the database answers.
+func New(ping func(context.Context) error, a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, fr *friends.Store, gr *grouprides.Store) *Router {
 	r := chi.NewRouter()
 
 	// A good base middleware stack
@@ -57,8 +60,19 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 		zap.L().Info("CORS disabled")
 	}
 
+	// The session is in a cookie, which the browser adds by itself: only our own pages may change anything.
+	// SameSite=Strict lets the other apps of the same domain through; this does not.
+	origins := http.NewCrossOriginProtection()
+	if u, err := url.Parse(viper.GetString("app.base_url")); err == nil && u.Host != "" {
+		if err := origins.AddTrustedOrigin(u.Scheme + "://" + u.Host); err != nil {
+			zap.L().Warn("app.base_url is not a usable origin", zap.Error(err))
+		}
+	}
+
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Get("/health", handlers.GetHealth)
+		r.Use(origins.Handler)
+		r.Use(middleware.Compress(5)) // tracks are long JSON, about ten times smaller compressed
+		r.Get("/health", handlers.GetHealth(ping))
 
 		// Sign-in. Rate-limited per IP: each call starts or finishes an OAuth round trip.
 		r.Route("/auth", func(r chi.Router) {
@@ -122,6 +136,7 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 			r.Route("/admin", func(r chi.Router) {
 				r.With(adm.Require("admin.users.list")).Get("/users", adm.ListRiders)
 				r.With(adm.Require("admin.users.roles.update")).Put("/users/{id}/roles", adm.UpdateRiderRoles)
+				r.With(adm.Require("admin.users.block")).Put("/users/{id}/blocked", adm.BlockRider)
 				r.With(adm.Require("admin.roles.list")).Get("/roles", adm.ListRoles)
 				r.With(adm.Require("admin.roles.list")).Get("/permissions", adm.ListPermissions)
 				r.With(adm.Require("admin.roles.update")).Post("/roles", adm.CreateRole)
@@ -129,10 +144,12 @@ func New(a *auth.Auth, store users.Store, adm *admin.Store, rts *routes.Store, f
 				r.With(adm.Require("admin.roles.update")).Delete("/roles/{id}", adm.RemoveRole)
 				r.With(adm.Require("admin.settings.update")).Get("/settings/sign-in", a.GetSwitches)
 				r.With(adm.Require("admin.settings.update")).Put("/settings/sign-in", a.SetSwitches)
-				r.With(adm.Require("admin.settings.update")).Get("/settings/sso", a.GetSSO)
-				r.With(adm.Require("admin.settings.update")).Put("/settings/sso", a.SetSSO)
-				r.With(adm.Require("admin.settings.update")).Get("/settings/strava", a.GetStravaApp)
-				r.With(adm.Require("admin.settings.update")).Put("/settings/strava", a.SetStravaApp)
+				// These settings decide who becomes superadmin, so only a superadmin has them.
+				r.With(adm.Require("*")).Get("/settings/sso", a.GetSSO)
+				r.With(adm.Require("*")).Put("/settings/sso", a.SetSSO)
+				// Their redirect URL gets the sign-in codes: whoever changes it could sign in as anyone linked.
+				r.With(adm.Require("*")).Get("/settings/strava", a.GetStravaApp)
+				r.With(adm.Require("*")).Put("/settings/strava", a.SetStravaApp)
 			})
 		})
 	})

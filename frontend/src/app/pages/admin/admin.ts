@@ -44,14 +44,16 @@ import { AdminStrava } from './admin-strava';
             <app-admin-sign-in />
           }
           @case ('strava') {
-            <app-admin-strava (saved)="stravaSwitches.reload()" />
+            @if (allows('*')) {
+              <app-admin-strava (saved)="stravaSwitches.reload()" />
+            }
             <app-admin-sign-in group="strava" #stravaSwitches />
           }
           @case ('sso') {
             <app-admin-sso />
           }
           @case ('riders') {
-            <app-admin-riders [canEdit]="allows('admin.users.roles.update')" [isSuperadmin]="allows('*')" />
+            <app-admin-riders [canEdit]="allows('admin.users.roles.update')" [canBlock]="allows('admin.users.block')" />
           }
           @case ('roles') {
             <app-admin-roles [canEdit]="allows('admin.roles.update')" />
@@ -71,7 +73,7 @@ export class Admin {
     [
       { id: 'sign-in', label: 'Sign-in', permission: 'admin.settings.update' },
       { id: 'strava', label: 'Strava', permission: 'admin.settings.update' },
-      { id: 'sso', label: 'Single sign-on', permission: 'admin.settings.update' },
+      { id: 'sso', label: 'Single sign-on', permission: '*' },
       { id: 'riders', label: 'Riders', permission: 'admin.users.list' },
       { id: 'roles', label: 'Roles', permission: 'admin.roles.list' },
     ].filter((t) => this.allows(t.permission)),

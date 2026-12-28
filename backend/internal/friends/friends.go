@@ -117,7 +117,7 @@ func one(res sql.Result, err error) error {
 //	@Id			ListFriends
 //	@Summary	List my friends and requests
 //	@Tags		Friends
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{array}	Friend
 //	@Router		/api/v1/friends [get]
@@ -137,7 +137,7 @@ func (s *Store) ListFriends(w http.ResponseWriter, r *http.Request) {
 //	@Id			RequestFriend
 //	@Summary	Send a friend request
 //	@Tags		Friends
-//	@Security	Bearer
+//	@Security	Session
 //	@Accept		json
 //	@Param		request	body	RequestInput	true	"Their friend code"
 //	@Success	204
@@ -164,7 +164,7 @@ func (s *Store) RequestFriend(w http.ResponseWriter, r *http.Request) {
 //	@Id			AcceptFriend
 //	@Summary	Accept a friend request
 //	@Tags		Friends
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		id	path	string	true	"Rider id"
 //	@Success	204
 //	@Failure	404	"No such request"
@@ -178,7 +178,7 @@ func (s *Store) AcceptFriend(w http.ResponseWriter, r *http.Request) {
 //	@Id			RemoveFriend
 //	@Summary	Unfriend, decline or cancel
 //	@Tags		Friends
-//	@Security	Bearer
+//	@Security	Session
 //	@Param		id	path	string	true	"Rider id"
 //	@Success	204
 //	@Failure	404	"Nothing between you"
@@ -192,7 +192,7 @@ func (s *Store) RemoveFriend(w http.ResponseWriter, r *http.Request) {
 //	@Id			GetPending
 //	@Summary	Count pending friend requests and group-ride invites
 //	@Tags		Friends
-//	@Security	Bearer
+//	@Security	Session
 //	@Produce	json
 //	@Success	200	{object}	Pending
 //	@Router		/api/v1/user/pending [get]

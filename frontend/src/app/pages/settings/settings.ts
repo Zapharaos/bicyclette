@@ -135,6 +135,7 @@ export class Settings {
   }
 
   protected readonly signingOut = signal(false);
+  protected readonly signOutFailed = signal(false);
   protected readonly busy = signal<string | null>(null);
   protected readonly failure = signal<string | null>(null);
 
@@ -184,14 +185,16 @@ export class Settings {
   /** Revokes the token on the server, then forgets it here, even if the server could not be reached. */
   protected signOut(): void {
     this.signingOut.set(true);
+    this.signOutFailed.set(false);
     this.auth
       .signOut()
-      .pipe(
-        finalize(() => {
+      .pipe(finalize(() => this.signingOut.set(false)))
+      .subscribe({
+        next: () => {
           this.session.end();
           void this.router.navigate(['/login']);
-        }),
-      )
-      .subscribe({ error: () => undefined });
+        },
+        error: () => this.signOutFailed.set(true),
+      });
   }
 }

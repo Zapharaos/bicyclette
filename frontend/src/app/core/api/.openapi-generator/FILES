@@ -15,6 +15,7 @@ configuration.ts
 encoder.ts
 git_push.sh
 index.ts
+model/admin-blocked-input.ts
 model/admin-permission.ts
 model/admin-rider-roles-input.ts
 model/admin-rider.ts
@@ -23,7 +24,6 @@ model/admin-role-input.ts
 model/admin-role.ts
 model/auth-admin-switches.ts
 model/auth-exchange-request.ts
-model/auth-exchange-response.ts
 model/auth-link-response.ts
 model/auth-password-change-request.ts
 model/auth-password-login-request.ts
