@@ -44,7 +44,9 @@ import { AdminStrava } from './admin-strava';
             <app-admin-sign-in />
           }
           @case ('strava') {
-            <app-admin-strava (saved)="stravaSwitches.reload()" />
+            @if (allows('*')) {
+              <app-admin-strava (saved)="stravaSwitches.reload()" />
+            }
             <app-admin-sign-in group="strava" #stravaSwitches />
           }
           @case ('sso') {

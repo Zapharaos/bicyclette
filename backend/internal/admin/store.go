@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Zapharaos/bicyclette/backend/internal/auth"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
@@ -18,7 +19,7 @@ import (
 const SuperadminRole = "superadmin"
 
 // ErrLastSuperadmin refuses a change that would leave nobody able to run the instance.
-var ErrLastSuperadmin = errors.New("the last superadmin cannot lose the role")
+var ErrLastSuperadmin = auth.ErrLastSuperadmin
 
 // Permission is one thing a role can allow.
 type Permission struct {
@@ -84,12 +85,20 @@ func (s *Store) Roles(ctx context.Context) ([]Role, error) {
 
 func (s *Store) Riders(ctx context.Context) ([]Rider, error) {
 	riders := []Rider{}
+	// shortcut: the first 5000 only, no paging; add a search if an instance grows past that.
 	err := s.db.SelectContext(ctx, &riders, `SELECT u.id, u.display_name, u.email, u.created_at, u.blocked,
 		COALESCE((SELECT ARRAY_AGG(i.provider ORDER BY i.provider) FROM auth_identities i WHERE i.user_id = u.id), '{}')
 			|| CASE WHEN u.password_hash IS NOT NULL THEN '{password}'::text[] ELSE '{}' END AS providers,
 		COALESCE((SELECT ARRAY_AGG(r.name ORDER BY r.name) FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '{}') AS roles
-		FROM users u ORDER BY u.created_at`)
+		FROM users u ORDER BY u.created_at LIMIT 5000`)
 	return riders, err
+}
+
+// UserRoles returns the names of the user's roles.
+func (s *Store) UserRoles(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	names := []string{}
+	err := s.db.SelectContext(ctx, &names, `SELECT r.name FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1`, userID)
+	return names, err
 }
 
 // SaveRole creates (id nil) or updates a role and its permissions. The superadmin role is read-only.

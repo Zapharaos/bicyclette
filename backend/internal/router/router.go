@@ -136,8 +136,9 @@ func New(ping func(context.Context) error, a *auth.Auth, store users.Store, adm 
 				// These settings decide who becomes superadmin, so only a superadmin has them.
 				r.With(adm.Require("*")).Get("/settings/sso", a.GetSSO)
 				r.With(adm.Require("*")).Put("/settings/sso", a.SetSSO)
-				r.With(adm.Require("admin.settings.update")).Get("/settings/strava", a.GetStravaApp)
-				r.With(adm.Require("admin.settings.update")).Put("/settings/strava", a.SetStravaApp)
+				// Their redirect URL gets the sign-in codes: whoever changes it could sign in as anyone linked.
+				r.With(adm.Require("*")).Get("/settings/strava", a.GetStravaApp)
+				r.With(adm.Require("*")).Put("/settings/strava", a.SetStravaApp)
 			})
 		})
 	})

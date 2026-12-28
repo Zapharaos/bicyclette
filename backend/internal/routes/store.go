@@ -75,7 +75,8 @@ const summaryColumns = `id, name, created_at, preview, distance_m, elevation_gai
 
 func (s *Store) List(ctx context.Context, userID uuid.UUID) ([]Summary, error) {
 	v := []Summary{}
-	err := s.db.SelectContext(ctx, &v, `SELECT `+summaryColumns+` FROM routes WHERE user_id = $1 ORDER BY created_at DESC`, userID)
+	// shortcut: the latest 1000 only, no paging (each has an outline of about 100 points); add paging if someone keeps more.
+	err := s.db.SelectContext(ctx, &v, `SELECT `+summaryColumns+` FROM routes WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1000`, userID)
 	return v, err
 }
 

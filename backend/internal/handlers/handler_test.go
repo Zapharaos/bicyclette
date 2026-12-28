@@ -13,7 +13,12 @@ func TestValidProfile(t *testing.T) {
 		ok bool
 	}{
 		{users.Profile{Username: " ana_b ", FirstName: " Ana ", AvatarURL: "https://x/a.png"}, true},
-		{users.Profile{AvatarURL: "data:image/jpeg;base64,AAA"}, true},
+		{users.Profile{AvatarURL: "data:image/jpeg;base64,/9j/4AAQSkZJRg=="}, true},
+		{users.Profile{AvatarURL: "data:image/png;base64,iVBORw0KGgo="}, true},
+		{users.Profile{AvatarURL: "data:image/webp;base64,UklGRgAAAABXRUJQVlA4IA=="}, true},
+		{users.Profile{AvatarURL: "data:image/png;base64,/9j/4AAQSkZJRg=="}, false}, // a JPEG
+		{users.Profile{AvatarURL: "data:image/jpeg;base64,PGh0bWw+"}, false},        // <html>
+		{users.Profile{AvatarURL: "data:image/jpeg;base64,???"}, false},
 		{users.Profile{Username: "a b"}, false},
 		{users.Profile{Username: "ab"}, false},
 		{users.Profile{AvatarURL: "javascript:alert(1)"}, false},

@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -11,11 +12,14 @@ import (
 	"go.uber.org/zap"
 )
 
+// ErrLastSuperadmin refuses a change that would leave nobody able to run the instance.
+var ErrLastSuperadmin = errors.New("the last superadmin cannot lose the role")
+
 // SettingStore keeps what the admin panel changes and the roles SSO hands out (admin.Store).
 type SettingStore interface {
 	Setting(ctx context.Context, key string) (string, bool, error)
 	SetSetting(ctx context.Context, key, value string) error
-	// SyncRoles gives the user exactly the granted roles among the managed ones.
+	// SyncRoles gives the user exactly the granted roles among the managed ones, or answers ErrLastSuperadmin.
 	SyncRoles(ctx context.Context, userID uuid.UUID, managed, granted []string) error
 }
 

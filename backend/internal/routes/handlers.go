@@ -18,6 +18,9 @@ import (
 // maxGPX bounds an upload: a long day's track with timestamps and sensor data stays well under it.
 const maxGPX = 20 << 20
 
+// importSlots bounds the files read at once: each takes a core, and memory several times its size.
+var importSlots = make(chan struct{}, 2)
+
 // ListRoutes answers the rider's routes, newest first.
 //
 //	@Id			ListRoutes
@@ -58,7 +61,13 @@ func (s *Store) ImportRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	select {
+	case importSlots <- struct{}{}:
+	case <-r.Context().Done(): // the client left, or the request timed out
+		return
+	}
 	name, points, duration, err := ParseGPX(file)
+	<-importSlots
 	switch {
 	case errors.Is(err, ErrNoTrack):
 		http.Error(w, "gpx-no-track", http.StatusBadRequest)

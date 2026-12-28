@@ -270,8 +270,9 @@ func (s *Store) UpdateRiderRoles(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	riders, err := s.Riders(r.Context())
+	current, err := s.UserRoles(r.Context(), id)
 	if err != nil {
+		zap.L().Error("UpdateRiderRoles: roles", zap.Error(err))
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
@@ -280,12 +281,7 @@ func (s *Store) UpdateRiderRoles(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	var current, changed []string
-	for _, rider := range riders {
-		if rider.ID == id {
-			current = rider.Roles
-		}
-	}
+	var changed []string
 	for _, role := range roles {
 		if slices.Contains(current, role.Name) != slices.Contains(in.Roles, role.Name) {
 			changed = append(changed, role.Permissions...)

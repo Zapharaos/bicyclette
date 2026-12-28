@@ -40,6 +40,9 @@ var ErrNoTrack = errors.New("no track in the GPX file")
 const maxPoints = 100_000
 
 // ErrTooLong means the file held more than maxPoints points.
+// maxDepth is far more than any GPX extension nests; without it, a small file of nested elements would take hours.
+const maxDepth = 64
+
 var ErrTooLong = errors.New("too many points in the GPX file")
 
 type gpxPoint struct {
@@ -63,7 +66,9 @@ func readGPX(r io.Reader) (name string, track, route []gpxPoint, err error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			path = append(path, t.Name.Local)
+			if path = append(path, t.Name.Local); len(path) > maxDepth {
+				return "", nil, nil, errors.New("elements nested too deep in the GPX file")
+			}
 			at := strings.Join(path[1:], "/")
 			if line := lines[at]; line != nil {
 				var p gpxPoint

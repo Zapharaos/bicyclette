@@ -106,8 +106,11 @@ func TestAdminLimitsAndPasswordChange(t *testing.T) {
 	want("GET", "/admin/settings/sign-in", this, "", http.StatusOK)
 	want("GET", "/admin/settings/sso", this, "", http.StatusForbidden)
 	want("PUT", "/admin/settings/sso", this, `{}`, http.StatusForbidden)
+	want("GET", "/admin/settings/strava", this, "", http.StatusForbidden)
+	want("PUT", "/admin/settings/strava", this, `{"clientId":"mine","clientSecret":"mine","redirectUrl":"https://elsewhere.test"}`, http.StatusForbidden)
 	role("superadmin")
 	want("GET", "/admin/settings/sso", this, "", http.StatusOK)
+	want("GET", "/admin/settings/strava", this, "", http.StatusOK)
 
 	want("PUT", "/user/password", this, `{"current":"wrong","new":"second-password"}`, http.StatusForbidden)
 	want("GET", "/user/me", other, "", http.StatusOK)

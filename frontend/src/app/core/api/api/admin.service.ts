@@ -317,7 +317,7 @@ export class AdminService extends BaseService {
 
     /**
      * Strava application
-     * Permission admin.settings.update. The configuration\&#39;s auth.strava until saved here.
+     * Superadmin only. The configuration\&#39;s auth.strava until saved here.
      * @endpoint get /api/v1/admin/settings/strava
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
      * @param reportProgress flag to report request and response progress.
@@ -740,7 +740,7 @@ export class AdminService extends BaseService {
 
     /**
      * Change the Strava application
-     * Permission admin.settings.update. An empty clientSecret keeps the current one; an empty clientId turns Strava off.
+     * Superadmin only. An empty clientSecret keeps the current one; an empty clientId turns Strava off.
      * @endpoint put /api/v1/admin/settings/strava
      * @param authStravaAppInput Strava application
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.

@@ -283,9 +283,11 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	}
 	// The provider is the source of truth for the roles it maps.
 	if managed, granted := mapRoles(account.roles, settings.OIDC); provider == providerOIDC && len(managed) > 0 && a.store != nil {
-		if err := a.store.SyncRoles(r.Context(), user.ID, managed, granted); err != nil {
-			// e.g. it would remove the last superadmin: keep the roles as they are
-			zap.L().Warn("SSO role sync", zap.String("user", user.ID.String()), zap.Error(err))
+		if err := a.store.SyncRoles(r.Context(), user.ID, managed, granted); errors.Is(err, ErrLastSuperadmin) {
+			zap.L().Warn("SSO role sync: roles kept", zap.String("user", user.ID.String()), zap.Error(err))
+		} else if err != nil {
+			fail("failed", err) // signing in with the old roles would keep rights the provider took away
+			return
 		}
 	}
 

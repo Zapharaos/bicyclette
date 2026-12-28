@@ -84,15 +84,16 @@ func (s *Store) ListRides(w http.ResponseWriter, r *http.Request) {
 	userID, _ := auth.UserID(r.Context())
 	v := []Ride{}
 	var err error
+	// shortcut: the latest 5000 only, no paging; add a ?before= cursor if someone rides that much.
 	if q := r.URL.Query().Get("routeId"); q != "" {
 		routeID, perr := uuid.Parse(q)
 		if perr != nil {
 			writeJSON(w, v)
 			return
 		}
-		err = s.db.SelectContext(r.Context(), &v, `SELECT `+rideColumns+` FROM rides WHERE user_id = $1 AND route_id = $2 ORDER BY started_at DESC`, userID, routeID)
+		err = s.db.SelectContext(r.Context(), &v, `SELECT `+rideColumns+` FROM rides WHERE user_id = $1 AND route_id = $2 ORDER BY started_at DESC LIMIT 5000`, userID, routeID)
 	} else {
-		err = s.db.SelectContext(r.Context(), &v, `SELECT `+rideColumns+` FROM rides WHERE user_id = $1 ORDER BY started_at DESC`, userID)
+		err = s.db.SelectContext(r.Context(), &v, `SELECT `+rideColumns+` FROM rides WHERE user_id = $1 ORDER BY started_at DESC LIMIT 5000`, userID)
 	}
 	if err != nil {
 		zap.L().Error("routes.ListRides", zap.Error(err))

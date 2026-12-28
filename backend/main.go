@@ -74,6 +74,8 @@ func main() {
 		Handler: r.Router,
 		// Slow clients must not hold connections open forever (Slowloris).
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       5 * time.Minute, // a 20 MB import on a slow connection fits
+		IdleTimeout:       2 * time.Minute,
 	}
 
 	done := make(chan os.Signal, 1)

@@ -60,6 +60,17 @@ func TestParseGPXRouteOnlyAndEmpty(t *testing.T) {
 	}
 }
 
+// Reading the path of each element made the time grow with the square of the depth: a minute for 400 KB.
+func TestParseGPXRefusesDeepNesting(t *testing.T) {
+	start := time.Now()
+	if _, _, _, err := ParseGPX(strings.NewReader("<gpx>" + strings.Repeat("<a>", 1_000_000))); err == nil {
+		t.Fatal("want an error")
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("refused after %v", d)
+	}
+}
+
 func TestParseGPXPlannedTime(t *testing.T) {
 	timed := `<gpx><trk><trkseg>
 		<trkpt lat="1" lon="1"><ele>0</ele><time>2026-04-16T17:28:15Z</time></trkpt>

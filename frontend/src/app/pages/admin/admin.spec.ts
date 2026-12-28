@@ -54,6 +54,17 @@ describe('Admin', () => {
     expect(el.textContent).not.toContain('Single sign-on');
   });
 
+  it('keeps the Strava application for superadmins, not its switches', async () => {
+    const { el, http } = await render(['admin.settings.update']);
+    http.expectOne('/api/v1/admin/settings/sign-in').flush(SWITCHES);
+    [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Strava')!.click();
+    await settle();
+    http.expectOne('/api/v1/admin/settings/sign-in').flush(SWITCHES);
+    await settle();
+    http.expectNone('/api/v1/admin/settings/strava');
+    expect(el.querySelector('#stravaSignIn')).not.toBeNull();
+  });
+
   it('says when the roles give no rights', async () => {
     const { el } = await render([]);
     expect(el.textContent).toContain('Your roles give you no admin rights.');

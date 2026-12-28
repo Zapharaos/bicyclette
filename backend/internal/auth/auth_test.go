@@ -575,6 +575,19 @@ func TestOIDCUserInfoDownKeepsTheRoles(t *testing.T) {
 	}
 }
 
+// Old roles must not survive a failed sync, except the last superadmin's.
+func TestOIDCRoleSyncFailure(t *testing.T) {
+	e := newTestAuth(t, map[string]any{"auth.oidc.roles_claim": "groups", "auth.oidc.admin_roles": []string{"ops"}})
+	e.oidc.claims["groups"] = []any{"ops"}
+	store := memSettings{"sync": "down"}
+	e.a.store = store
+	if loc := e.signIn(t, providerOIDC, ""); loc.Query().Get("error") != "failed" {
+		t.Fatalf("sync down: redirected to %s", loc)
+	}
+	store["sync"] = "last"
+	e.token(t, e.signIn(t, providerOIDC, ""))
+}
+
 func TestOIDCUserInfoCannotVerifyAnotherEmail(t *testing.T) {
 	e := newTestAuth(t, nil)
 	email := "ana@example.test"
@@ -869,6 +882,12 @@ func (m memSettings) SetSetting(_ context.Context, key, value string) error {
 
 // SyncRoles records the granted roles under "roles:<user id>".
 func (m memSettings) SyncRoles(_ context.Context, userID uuid.UUID, managed, granted []string) error {
+	switch m["sync"] {
+	case "down":
+		return errors.New("database down")
+	case "last":
+		return ErrLastSuperadmin
+	}
 	m["roles:"+userID.String()] = strings.Join(managed, ",") + "=" + strings.Join(granted, ",")
 	return nil
 }
