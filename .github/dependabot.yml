@@ -18,6 +18,10 @@ updates:
         patterns: ["@angular/*", "@angular-devkit/*", "angular-eslint", "@angular-eslint/*"]
       npm:
         patterns: ["*"]
+    ignore:
+      # Angular 22 only accepts TypeScript >=6.0 <6.1. Remove once it accepts a newer one.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /
